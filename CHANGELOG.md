@@ -2,8 +2,10 @@
 
 버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmon-X.Y.Z.tar.gz` 가 모두 같습니다.
 
-## [다음 버전]
+## [1.2.0] - 2026-12-31
 
+- PostgreSQL 19 를 테스트 대상에 추가 (코드 변경 없음)
+- `manifest.json` 에 지원 PG 범위(13~19)와 필요한 extension 기록 → pg_project 의 `pg_download.sh` 가 읽음
 - 튜닝 도구 이름을 `pg_tune_ai` 에서 `pgtune` 으로 변경 (Statement 화면, 안내 문구, 문서). 기존 위치도 계속 찾음
 - pgmon 옆에 둔 `../pgtune/` 도 자동으로 찾음
 
