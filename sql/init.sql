@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: MIT
--- Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+-- Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
 -- =============================================================
 -- pgmon : 모니터링 저장소 DB 초기화 SQL
 -- 실행 방법: psql -U postgres -d postgres -f init.sql
 --           (pgmon 초기화 메뉴는 저장소 비번을 writer_pass 로 넘겨서 실행)
 --
---  pg_project / pgmon — Copyright (c) 2026 naturalTuna
---  https://github.com/naturalTuna/pg_project
+--  pgmon — Copyright (c) 2026 naturalTuna
+--  https://github.com/naturalTuna/pgmon
 --  여러 번 실행해도 안전(멱등). 기존 설치본에 다시 실행하면 저장돼 있던 대상 DB 비번만 지움
 -- =============================================================
 

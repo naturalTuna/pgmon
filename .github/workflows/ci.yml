@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# PG 컨테이너에서 tests/*.sh 실행 (기준 PG 18 + 대상 지원 범위 13~17), 릴리스 tarball 생성 확인
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:        # release.yml 이 태그에서 같은 검사를 다시 돌림
+permissions:
+  contents: read
+jobs:
+  test:
+    name: PG ${{ matrix.pg }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [18, 17, 16, 15, 14, 13]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: ci-only
+          # 기본값은 컨테이너 내부 접속이 trust → 비밀번호 거부 검사가 의미 없어지므로 전부 scram
+          POSTGRES_INITDB_ARGS: --auth=scram-sha-256
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s
+          --health-timeout 3s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v6
+      - name: psql 18 / bc 설치
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common bc
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-client-18
+          psql --version; psql -d postgres -Atc 'select version()'
+      - name: tests/*.sh
+        run: |
+          rc=0
+          for t in tests/*.sh; do
+            echo "::group::$t"; bash "$t" || { rc=1; echo "::error::$t 실패"; }; echo "::endgroup::"
+          done
+          exit $rc
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: 문법 검사
+        run: |
+          git ls-files '*.sh' | while read -r f; do bash -n "$f" || exit 1; done
+          git ls-files '*.sh' | xargs shellcheck -S error
+      - name: 릴리스 tarball 생성
+        run: bash scripts/make_release.sh | tee -a "$GITHUB_STEP_SUMMARY"

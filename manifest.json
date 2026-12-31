@@ -1,6 +1,6 @@
 {
   "module": "pg_mon",
-  "version": "1.0",
+  "version": "1.1.0",
   "description": "PostgreSQL 모니터링 툴 (pgmon)",
   "entry": "pgmon.sh",
   "requires": {

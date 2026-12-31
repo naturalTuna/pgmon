@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
 # =============================================================
 # lib/statement.sh  – pg_stat_statements 화면
 # =============================================================
@@ -186,7 +186,7 @@ LIMIT 1"
 
 # ── pg_tune 실행 위치 탐색 ────────────────────────────────────
 #  1) PGTUNE_CMD 환경변수
-#  2) 패키지 구조 postgresql/tools/pg_tune  3) 레포 구조 pg_project/pg_tune
+#  2) pg_project 번들 구조 postgresql/tools/pg_tune  3) 나란히 둔 ../pg_tune
 #  4) (구) pg_tune_ai 위치  5) PATH 의 pgtune
 _pgtune_cmd() {
     if [[ -n "${PGTUNE_CMD:-}" ]]; then echo "$PGTUNE_CMD"; return; fi
@@ -209,8 +209,8 @@ _stmt_tune() {
     cmd_pt=$(_pgtune_cmd)
     if [[ -z "$cmd_pt" ]]; then
         printf "\n  ${C_BYELLOW}⚠ pg_tune 을 찾을 수 없습니다.${C_RESET}\n"
-        printf "  ${C_DIM}  pg_download.sh 로 패키징하면 postgresql/tools/pg_tune 에 포함됩니다.${C_RESET}\n"
-        printf "  ${C_DIM}  또는 PGTUNE_CMD=\"python3 /경로/pg_tune/pgtune.py\" 로 지정하세요.${C_RESET}\n"
+        printf "  ${C_DIM}  pg_project 번들에는 postgresql/tools/pg_tune 에 포함됩니다.${C_RESET}\n"
+        printf "  ${C_DIM}  단독 설치면 PGTUNE_CMD=\"python3 /경로/pg_tune/pgtune.py\" 로 지정하세요.${C_RESET}\n"
         read -r -n1 -p "  아무 키나 누르세요" _; return
     fi
 

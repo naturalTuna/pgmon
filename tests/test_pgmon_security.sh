@@ -1,10 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
 # =============================================================
 # pgmon 보안 / 성능 수정 검증 테스트
-#   pg_project / pgmon — Copyright (c) 2026 naturalTuna
-#   https://github.com/naturalTuna/pg_project
+#   pgmon — Copyright (c) 2026 naturalTuna
+#   https://github.com/naturalTuna/pgmon
 #
 #  확인하는 것
 #   1. 신규 설치: 기본 비밀번호 없음 (owner/reader NOLOGIN, writer = 입력한 비번), snap_* 일 단위 파티션
@@ -15,11 +15,11 @@
 #
 #  ⚠ 테스트용 PG 에서만 실행 (pgmon / tgt DB 와 pgmon_* / mon 역할을 만들고 지움)
 #     pgmon DB 가 이미 있으면 중단 (PGMON_TEST_FORCE=1 로 무시)
-#  사용: PGPASSWORD=<superuser 비번> bash pg_mon/tests/test_pgmon_security.sh
+#  사용: PGPASSWORD=<superuser 비번> bash tests/test_pgmon_security.sh
 #        (TCP 127.0.0.1:5432, superuser=postgres. PGHOST/PGPORT/PGSUPER 로 변경)
 # =============================================================
 set -uo pipefail
-SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+SRC="$(cd "$(dirname "$0")/.." && pwd)"   # pgmon 루트 (레포 / 릴리스 / 번들 어디서든 동일)
 H=${PGHOST:-127.0.0.1}; export PGHOST=$H PGPORT=${PGPORT:-5432}
 : "${PGPASSWORD:?superuser 비밀번호를 PGPASSWORD 로 지정}"
 pass=0; fail=0; ok(){ echo "  [PASS] $1"; pass=$((pass+1)); }; bad(){ echo "  [FAIL] $1"; fail=$((fail+1)); }
@@ -33,7 +33,7 @@ reset_all
 $SU -d postgres -qc "create database tgt"
 
 echo "== 1. 신규 설치 (writer_pass 전달) =="
-W=$(mktemp -d); cp -r "$SRC/pg_mon/." "$W/"; mkdir -p "$W/conf"
+W=$(mktemp -d); cp -r "$SRC/collector" "$SRC/lib" "$SRC/sql" "$W/"; mkdir -p "$W/conf"
 REPO_PASS="Wr1te'r\\pw"
 wp="${REPO_PASS//\\/\\\\}"; wp="${wp//\'/\'\'}"
 { printf '%s\n' "\\set writer_pass '${wp}'"; cat "$W/sql/init.sql"; } | $SU -d postgres -q >"$W/init.out" 2>&1
@@ -103,10 +103,11 @@ r=$(PGPASSWORD="$REPO_PASS" psql -XAt -h $H -U pgmon_writer -d pgmon -c "select 
 
 echo "== 4. 기존 설치본 위에 새 init.sql 재실행 =="
 reset_all
-# 기본 비번/평문 비번 저장이 있던 마지막 버전(574f259)의 init.sql
-git -C "$SRC" show 574f259:pg_mon/sql/init.sql > "$W/old_init.sql" 2>/dev/null \
-  || { echo "  [SKIP] 이전 init.sql 을 git 에서 못 찾음 (shallow clone 이면 git fetch --depth=50)"; reset_all; echo "결과: PASS $pass / FAIL $fail"; [ $fail -eq 0 ]; exit; }
-$SU -d postgres -q -f "$W/old_init.sql" >/dev/null 2>&1
+# 기본 비번/평문 비번 저장이 있던 마지막 버전의 init.sql (pg_project 574f259 원본을 고정 파일로 보관 — [naturalTuna])
+#   git 이력에 기대지 않으므로 릴리스 tarball / shallow clone 에서도 건너뛰지 않고 항상 검사
+OLD_INIT="$SRC/tests/fixtures/init_574f259.sql"
+[[ -f "$OLD_INIT" ]] || bad "이전 init.sql 고정 파일 없음: $OLD_INIT"
+$SU -d postgres -q -f "$OLD_INIT" >/dev/null 2>&1
 $SU -d pgmon -qc "insert into pgmon.registered_db(nickname,host,dbname,username,password) values ('old','h','d','u','plainpw')"
 $SU -d postgres -q -f "$W/sql/init.sql" > "$W/re.out" 2>&1
 grep -q "^ERROR\|ERROR:" "$W/re.out" && { bad "재실행 오류"; cat "$W/re.out"; } || ok "기존 설치본에 재실행 오류 없음"

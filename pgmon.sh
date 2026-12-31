@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
 # =============================================================
 # pgmon.sh  – PostgreSQL 텍스트 모니터링 툴  메인 진입점
 # =============================================================
