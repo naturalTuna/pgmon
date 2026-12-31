@@ -46,7 +46,7 @@ _notify_webhook() {
     text="${text//\\/\\\\}"; text="${text//\"/\\\"}"
     text="${text//$'\n'/\\n}"; text="${text//$'\r'/\\r}"; text="${text//$'\t'/\\t}"
     text=$(printf '%s' "$text" | tr -d '\000-\010\013\014\016-\037')
-    # TODO: 대상 시스템 형식에 맞게 payload 조정 (Slack/Teams 는 {"text": ...} 로 동작)
+    # Slack / Teams 형식 {"text": ...}. 다른 시스템으로 보내려면 이 payload 를 바꾼다
     curl -fsS -m "$NOTIFY_TIMEOUT" -H 'Content-Type: application/json' \
         -d "{\"text\":\"${text}\"}" "$NOTIFY_WEBHOOK_URL" >/dev/null 2>&1
 }

@@ -24,9 +24,8 @@ _collect_db() {
             -U "$user" -d "$dbname" -Atc "$1" 2>/dev/null
     }
 
-    # 버전 / 호스트명 / uptime
+    # 버전 / uptime
     PG_VERSION=$(_psql "SELECT version()" | awk '{print $1,$2}')
-    PG_HOSTNAME=$(_psql "SELECT current_setting('listen_addresses')" || hostname)
     PG_UPTIME=$(_psql "SELECT now() - pg_postmaster_start_time()")
     PG_DBNAME="$dbname"
     SERVER_IP="$host"

@@ -2,6 +2,12 @@
 
 버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmon-X.Y.Z.tar.gz` 가 모두 같습니다.
 
+## [Unreleased]
+
+- 부르는 곳이 없는 함수 / 변수 삭제 (화면과 수집 동작은 그대로)
+- 대시보드가 결과를 쓰지 않으면서 매번 실행하던 `listen_addresses` 조회 제거
+- `manifest.json` 의 `module` 을 `pg_mon` 에서 `pgmon` 으로 정리
+
 ## [1.2.0] - 2026-12-31
 
 - PostgreSQL 19 를 테스트 대상에 추가 (코드 변경 없음)

@@ -16,7 +16,7 @@
 #    3) 둘 다 실패하면 지표 0, OS_SRC="none"
 #
 #  결과 변수
-#    CPU_USAGE(%)  MEM_TOTAL MEM_USED MEM_FREE MEM_AVAIL(MB)  MEM_PCT
+#    CPU_USAGE(%)  MEM_TOTAL MEM_USED MEM_AVAIL(MB)  MEM_PCT
 #    SWAP_TOTAL SWAP_USED(MB) SWAP_PCT  DISK_READ_KB DISK_WRITE_KB(KB/s)
 #    OS_HOSTNAME  OS_SRC(db|ssh|none)
 # =============================================================
@@ -78,7 +78,7 @@ os_collect() {
     local idx=$1
     local s1="" s2="" method="${_OS_METHOD[$idx]:-}"
 
-    CPU_USAGE=0; MEM_TOTAL=0; MEM_USED=0; MEM_FREE=0; MEM_AVAIL=0; MEM_PCT=0
+    CPU_USAGE=0; MEM_TOTAL=0; MEM_USED=0; MEM_AVAIL=0; MEM_PCT=0
     SWAP_TOTAL=0; SWAP_USED=0; SWAP_PCT=0; DISK_READ_KB=0; DISK_WRITE_KB=0
     OS_HOSTNAME=""; OS_SRC="none"
 
@@ -106,7 +106,7 @@ os_collect() {
     OS_HOSTNAME=$(_os_section "$s1" HOST | head -1)
 
     # Memory / Swap (kB → MB). used = total - available (free 명령의 used 와 동일 기준)
-    read -r MEM_TOTAL MEM_FREE MEM_AVAIL SWAP_TOTAL SWAP_FREE_MB < <(
+    read -r MEM_TOTAL _ MEM_AVAIL SWAP_TOTAL SWAP_FREE_MB < <(
         _os_section "$s1" MEM | awk '
             /^MemTotal:/{t=$2} /^MemFree:/{f=$2} /^MemAvailable:/{a=$2}
             /^SwapTotal:/{st=$2} /^SwapFree:/{sf=$2}
