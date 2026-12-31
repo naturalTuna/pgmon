@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
 # =============================================================
 # collector/collect.sh  – 백그라운드 수집 데몬
 # 사용법: collect.sh <TARGET_IDX>
 #
-#  pg_project / pgmon — Copyright (c) 2026 naturalTuna
-#  https://github.com/naturalTuna/pg_project
+#  pgmon — Copyright (c) 2026 naturalTuna
+#  https://github.com/naturalTuna/pgmon
 #
 # [보안 원칙 — naturalTuna]
 #  대상 DB 에서 읽어 온 값(테이블명, 유저명, 쿼리 문자열, 버전 문자열 …)은
