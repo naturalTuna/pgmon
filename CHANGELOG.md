@@ -2,6 +2,11 @@
 
 버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmon-X.Y.Z.tar.gz` 가 모두 같습니다.
 
+## [다음 버전]
+
+- 튜닝 도구 이름을 `pg_tune_ai` 에서 `pgtune` 으로 변경 (Statement 화면, 안내 문구, 문서). 기존 위치도 계속 찾음
+- pgmon 옆에 둔 `../pgtune/` 도 자동으로 찾음
+
 ## [1.1.0] - 2026-12-31
 
 [pg_project](https://github.com/naturalTuna/pg_project) 의 `pg_mon/` 에서 분리한 첫 릴리스입니다. 커밋 이력을 그대로 가져왔습니다.

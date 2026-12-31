@@ -55,7 +55,7 @@ source "$PGMON_HOME/lib/notify.sh"
 notify_alert <FIRED|RESOLVED> <DB 닉네임> <WARN|CRIT> <메트릭> <값> <임계값> <메시지>
 ```
 
-**쿼리 튜닝** — Statement 화면의 `t` 는 [pg_tune_ai](https://github.com/naturalTuna/pg_tune_ai) 를 실행합니다. 없으면 안내만 나오고 나머지 기능은 그대로 동작합니다.
+**쿼리 튜닝** — Statement 화면의 `t` 는 [pgtune](https://github.com/naturalTuna/pgtune) 를 실행합니다. 없으면 안내만 나오고 나머지 기능은 그대로 동작합니다.
 단독 설치라면 `PGTUNE_CMD="python3 /경로/pgtune.py"` 로 위치를 지정하세요.
 
 ## 테스트

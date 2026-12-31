@@ -55,7 +55,7 @@ statement_run() {
 
     while true; do
         ui_header "pgmon — Statements  [${nick}]" \
-            "[s] 정렬 (${sort})  [d] 상세  [t] 튜닝(pg_tune_ai)  [r] 통계 리셋  [q] 뒤로"
+            "[s] 정렬 (${sort})  [d] 상세  [t] 튜닝(pgtune)  [r] 통계 리셋  [q] 뒤로"
 
         ui_section "Top SQL (pg_stat_statements)"
         printf "\n"
@@ -184,14 +184,15 @@ LIMIT 1"
     } | less -R 2>/dev/null || true
 }
 
-# ── pg_tune 실행 위치 탐색 ────────────────────────────────────
+# ── pgtune 실행 위치 탐색 ────────────────────────────────────
 #  1) PGTUNE_CMD 환경변수
-#  2) pg_project 번들 구조 postgresql/tools/pg_tune  3) 나란히 둔 ../pg_tune
-#  4) (구) pg_tune_ai 위치  5) PATH 의 pgtune
+#  2) pg_project 번들 구조 postgresql/tools/pg_tune  3) 나란히 둔 ../pgtune, ../pg_tune
+#  4) 이름 변경 전 pg_tune_ai 위치  5) PATH 의 pgtune
 _pgtune_cmd() {
     if [[ -n "${PGTUNE_CMD:-}" ]]; then echo "$PGTUNE_CMD"; return; fi
     local c
     for c in "${PGMON_HOME}/../../tools/pg_tune/pgtune.py" \
+             "${PGMON_HOME}/../pgtune/pgtune.py" \
              "${PGMON_HOME}/../pg_tune/pgtune.py" \
              "${PGMON_HOME}/../../tools/pg_tune_ai/pgtune.py" \
              "${PGMON_HOME}/../tools/pg_tune_ai/pgtune.py" \
@@ -208,9 +209,9 @@ _stmt_tune() {
     local cmd_pt
     cmd_pt=$(_pgtune_cmd)
     if [[ -z "$cmd_pt" ]]; then
-        printf "\n  ${C_BYELLOW}⚠ pg_tune 을 찾을 수 없습니다.${C_RESET}\n"
+        printf "\n  ${C_BYELLOW}⚠ pgtune 을 찾을 수 없습니다.${C_RESET}\n"
         printf "  ${C_DIM}  pg_project 번들에는 postgresql/tools/pg_tune 에 포함됩니다.${C_RESET}\n"
-        printf "  ${C_DIM}  단독 설치면 PGTUNE_CMD=\"python3 /경로/pg_tune/pgtune.py\" 로 지정하세요.${C_RESET}\n"
+        printf "  ${C_DIM}  단독 설치면 PGTUNE_CMD=\"python3 /경로/pgtune/pgtune.py\" 로 지정하세요.${C_RESET}\n"
         read -r -n1 -p "  아무 키나 누르세요" _; return
     fi
 
