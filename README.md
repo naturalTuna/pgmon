@@ -12,7 +12,7 @@
 
 | 구분 | 버전 | 비고 |
 |---|---|---|
-| 대상 DB (모니터링할 서버) | PostgreSQL 13 ~ 18 | Statement 화면은 `pg_stat_statements` 필요. 12 이하는 Statement 를 수집하지 못함 |
+| 대상 DB (모니터링할 서버) | PostgreSQL 13 ~ 19 | Statement 화면은 `pg_stat_statements` 필요. 12 이하는 Statement 를 수집하지 못함 |
 | 저장소 DB (`pgmon`) | PostgreSQL 11 이상 (11 ~ 18 확인) | 11 부터 `snap_*` 일 단위 파티션 사용 |
 | 모니터링 서버 | bash 4.0 이상, `psql`, `bc` | webhook 알림은 `curl`, OS 지표 SSH 방식은 `ssh` |
 
@@ -68,7 +68,7 @@ bash tests/test_pgmon_inputs.sh      # 입력값 / webhook
 bash tests/test_pgmon_security.sh    # 신규 설치, 수집기 SQL 삽입, 파티션, 업그레이드
 ```
 
-PR 과 main 은 GitHub Actions 가 PG 18 과 13 ~ 17 에서 같은 테스트를 돌립니다.
+PR 과 main 은 GitHub Actions 가 PG 18 과 13 ~ 17, 19 에서 같은 테스트를 돌립니다.
 
 ## 릴리스
 
