@@ -1,0 +1,25 @@
+# 변경 이력
+
+버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmon-X.Y.Z.tar.gz` 가 모두 같습니다.
+
+## [1.1.0] - 2026-12-31
+
+[pg_project](https://github.com/naturalTuna/pg_project) 의 `pg_mon/` 에서 분리한 첫 릴리스입니다. 커밋 이력을 그대로 가져왔습니다.
+화면과 수집 동작은 분리 직전의 pg_project 와 같습니다.
+
+### 보안 (1.0 이후)
+- 수집기: 대상 DB 의 테이블명 / 유저명 등이 저장소 DB 에서 SQL 로 실행되던 문제 수정
+- 저장소 role 의 기본 비밀번호(= 역할명) 제거. `pgmon_writer` 만 로그인 가능하고 비밀번호는 최초 실행 때 입력
+- 대상 DB 비밀번호를 저장소 DB 에 저장하지 않음 (`conf/pgmon.conf` 권한 600 에만 저장)
+
+### 성능 (1.0 이후)
+- `snap_*` 테이블을 일 단위 파티션으로 생성하고 보관기간이 지나면 DROP (신규 설치)
+- 수집 주기 캐시, 대상 DB 조회에 잠금 3초 / 실행 30초 제한
+
+### 레포 분리
+- 테스트가 git 이력 대신 `tests/fixtures/` 의 고정 파일을 사용
+- PG 13~18 CI, 릴리스 tarball + sha256 생성 스크립트 추가
+
+### 1.0 에서 올릴 때
+- 저장소 DB 에 새 `sql/init.sql` 을 superuser 로 한 번 다시 실행 (여러 번 실행해도 됨)
+- 예전 설치본은 role 비밀번호가 역할명 그대로일 수 있음 → `docs/pgmon_가이드.txt` 9장 ② 확인
