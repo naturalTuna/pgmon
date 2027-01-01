@@ -187,16 +187,13 @@ LIMIT 1"
 # ── pgtune 실행 위치 탐색 ────────────────────────────────────
 #  1) PGTUNE_CMD 환경변수
 #  2) pg_project 번들 구조 postgresql/tools/pg_tune  3) 나란히 둔 ../pgtune, ../pg_tune
-#  4) 이름 변경 전 pg_tune_ai 위치  5) PATH 의 pgtune
+#  4) PATH 의 pgtune
 _pgtune_cmd() {
     if [[ -n "${PGTUNE_CMD:-}" ]]; then echo "$PGTUNE_CMD"; return; fi
     local c
     for c in "${PGMON_HOME}/../../tools/pg_tune/pgtune.py" \
              "${PGMON_HOME}/../pgtune/pgtune.py" \
-             "${PGMON_HOME}/../pg_tune/pgtune.py" \
-             "${PGMON_HOME}/../../tools/pg_tune_ai/pgtune.py" \
-             "${PGMON_HOME}/../tools/pg_tune_ai/pgtune.py" \
-             "${PGMON_HOME}/../pg_tune_ai/pgtune.py"; do
+             "${PGMON_HOME}/../pg_tune/pgtune.py"; do
         if [[ -f "$c" ]]; then echo "python3 $(cd "$(dirname "$c")" && pwd)/pgtune.py"; return; fi
     done
     if command -v pgtune &>/dev/null; then echo "pgtune"; return; fi
