@@ -10,23 +10,19 @@ C_RESET='\033[0m'
 C_BOLD='\033[1m'
 C_DIM='\033[2m'
 
-C_BLACK='\033[0;30m';  C_BBLACK='\033[1;30m'
-C_RED='\033[0;31m';    C_BRED='\033[1;31m'
-C_GREEN='\033[0;32m';  C_BGREEN='\033[1;32m'
-C_YELLOW='\033[0;33m'; C_BYELLOW='\033[1;33m'
-C_BLUE='\033[0;34m';   C_BBLUE='\033[1;34m'
-C_MAGENTA='\033[0;35m';C_BMAGENTA='\033[1;35m'
+C_BBLACK='\033[1;30m'
+C_BRED='\033[1;31m'
+C_BGREEN='\033[1;32m'
+C_BYELLOW='\033[1;33m'
+C_BBLUE='\033[1;34m'
 C_CYAN='\033[0;36m';   C_BCYAN='\033[1;36m'
 C_WHITE='\033[0;37m';  C_BWHITE='\033[1;37m'
 
 BG_BLUE='\033[44m'
-BG_DARK='\033[40m'
-BG_CYAN='\033[46m'
 
 # ── 터미널 크기 ────────────────────────────────────────────────
 ui_term_size() {
     TERM_COLS=$(tput cols 2>/dev/null || echo 120)
-    TERM_ROWS=$(tput lines 2>/dev/null || echo 40)
 }
 
 # ── 화면 지우기 ────────────────────────────────────────────────
@@ -207,47 +203,4 @@ ui_confirm() {
     printf "  ${C_BYELLOW}%s${C_RESET} ${C_DIM}(y/N)${C_RESET}: " "$prompt"
     read -r ans
     [[ "${ans,,}" == "y" ]]
-}
-
-# ── 대기 / 스피너 ─────────────────────────────────────────────
-ui_spinner_start() {
-    local msg="$1"
-    local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
-    local i=0
-    _SPINNER_ACTIVE=1
-    (
-        while [[ $_SPINNER_ACTIVE -eq 1 ]]; do
-            printf "\r  ${C_BCYAN}%s${C_RESET} %s  " "${frames[$i]}" "$msg"
-            i=$(( (i+1) % ${#frames[@]} ))
-            sleep 0.1
-        done
-    ) &
-    _SPINNER_PID=$!
-}
-
-ui_spinner_stop() {
-    _SPINNER_ACTIVE=0
-    kill "$_SPINNER_PID" 2>/dev/null
-    wait "$_SPINNER_PID" 2>/dev/null
-    printf "\r%*s\r" "$(tput cols)" ''
-}
-
-# ── 페이지 출력 (긴 목록 페이징) ─────────────────────────────
-ui_pager() {
-    # 파이프로 넘겨진 내용을 less -R로 보여줌
-    less -R --prompt="[q]닫기 [↑↓]스크롤" 2>/dev/null
-}
-
-# ── 테이블 헤더 출력 ──────────────────────────────────────────
-# ui_table_header col_widths[@] col_names[@]
-ui_table_row() {
-    # ui_table_row widths[@] values[@] [color]
-    local -n _widths=$1
-    local -n _vals=$2
-    local color="${3:-$C_WHITE}"
-    printf "${color}"
-    for i in "${!_widths[@]}"; do
-        printf "  %-${_widths[$i]}s" "${_vals[$i]:-}"
-    done
-    printf "${C_RESET}\n"
 }

@@ -10,7 +10,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
 
 CONF_FILE="${PGMON_HOME}/conf/pgmon.conf"
-CONF_LOCK="${PGMON_HOME}/conf/.pgmon.lock"
 
 # ── conf 로드 ─────────────────────────────────────────────────
 conf_load() {
@@ -341,7 +340,7 @@ input_target_db() {
     ui_section "대상 DB #${idx} 등록"
     printf "\n"
 
-    local nick host port dbname user pass retention ans
+    local nick host port dbname user pass retention
 
     ui_prompt "닉네임 (영문, 공백없이)" nick ""
     [[ "$nick" == "__ESC__" ]] && return 1

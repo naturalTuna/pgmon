@@ -129,7 +129,7 @@ source "${PGMON_HOME}/lib/osmetrics.sh"
 collect_dashboard() {
     os_collect "${TARGET_IDX}" || log "OS 지표 수집 실패 (pg_read_server_files 권한 / SSH 키 확인)"
 
-    local pg_version hostname db_status ha_role is_recovery
+    local pg_version hostname ha_role is_recovery
     local wal_bytes tot_sess act idle itx long_s long_sql lck vac dead
 
     pg_version=$(_tpsql "SELECT version()" | awk '{print $1,$2}')
