@@ -1,7 +1,8 @@
 ================================================================
   pgmon 가이드 — PostgreSQL 텍스트 모니터링 툴 (설치 & 사용)
 ================================================================
-최종 수정: 2026-12 (v1.1.0 — pg_project 에서 분리)
+최종 수정: 2027-01-02 (v1.2.0)
+같이 보기: docs/comparison.md (다른 도구와 비교), docs/ai-guide.md (생성형 AI 에 첨부하는 안내서)
 
 [목차]
   1. 개요 및 구조
@@ -10,7 +11,7 @@
      2-2. 모니터링 저장소 DB (pgmon DB) 준비
      2-3. 대상 DB 준비
      2-4. 대상 DB 서버 OS 지표
-  3. 설치
+  3. 설치 / 버전 올리기 / 삭제
   4. 최초 실행 (초기화 절차)
   5. 화면별 사용 가이드
      5-1. DB 선택 / 관리 화면
@@ -60,7 +61,21 @@ pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다
 - pgmon.sh       : 화면 렌더링 / 사용자 입력 처리
 - collect.sh     : 백그라운드에서 메트릭 수집 → pgmon DB 저장
 - pgmon DB       : 수집 데이터 저장소 (모니터링 서버 로컬에 설치)
-- 대상 DB        : 실제 모니터링할 PostgreSQL 서버들
+- 대상 DB        : 실제 모니터링할 PostgreSQL 서버들 (13 ~ 19)
+
+[ 데이터가 흐르는 방식 ]
+
+  실시간 화면 (대시보드 / 세션 / Statement / Vacuum / Object / 복제)
+      pgmon.sh ──── psql ────▶ 대상 DB        저장소를 거치지 않고 지금 값을 직접 조회
+  기록 (Report / Alert / 지연 추이)
+      collector ─── psql ────▶ 대상 DB        DB 마다 1개 프로세스, 메트릭별 주기(15 ~ 300초)
+          └──────── INSERT ──▶ pgmon DB       snap_* 테이블, 하루 단위 파티션, 보관기간(기본 15일) 뒤 삭제
+          └──────── 임계값 초과 ─▶ alert_history + 알림(log / command / webhook)
+  튜닝 (Statement 화면 t)
+      pgmon.sh ──── pgtune.py tune ───▶ 대상 DB
+
+- 대상 DB 서버에는 아무것도 설치하지 않음 (agent 없음). 접속 계정과 권한만 필요
+- 화면을 꺼도 collector 는 계속 수집. root 권한 불필요
 
 
 ================================================================
@@ -114,8 +129,7 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
   pg_hba.conf 에 아래 항목이 있는지 확인하세요.
 
     # TYPE  DATABASE  USER     ADDRESS         METHOD
-    host    all       all      127.0.0.1/32    md5
-    # 또는 scram-sha-256
+    host    all       all      127.0.0.1/32    scram-sha-256
 
   파일 위치: $PGDATA/pg_hba.conf (기본 /pgdata/data/pg_hba.conf)
   수정 후 반드시 reload:
@@ -170,22 +184,16 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
   pgmon이 대상 DB에 접속할 전용 모니터링 계정을 만드세요.
   pg_monitor 역할을 부여하면 대부분의 시스템 뷰를 조회할 수 있습니다.
 
-    CREATE ROLE pgmon_monitor WITH LOGIN PASSWORD 'pgmon_monitor';
+    CREATE ROLE pgmon_monitor WITH LOGIN PASSWORD '<비밀번호>';
     GRANT pg_monitor TO pgmon_monitor;
     -- pg_terminate_backend (Kill 기능) 사용 시 superuser 또는
     -- 해당 세션과 동일 유저여야 합니다.
-
-  pg_monitor 역할이 없는 구버전 (PG 9.x 이하) 은 아래와 같이:
-    GRANT SELECT ON pg_stat_activity TO pgmon_monitor;
-    GRANT SELECT ON pg_stat_replication TO pgmon_monitor;
-    GRANT SELECT ON pg_stat_statements TO pgmon_monitor;
-    -- 등 필요한 뷰에 개별 GRANT
 
 ▶ pg_hba.conf — 모니터링 서버에서의 접속 허용
 
   대상 DB 서버의 pg_hba.conf 에 모니터링 서버 IP를 허용 추가:
 
-    host    all    pgmon_monitor    <모니터링서버IP>/32    md5
+    host    all    pgmon_monitor    <모니터링서버IP>/32    scram-sha-256
 
   수정 후: pg_ctl -D $PGDATA reload   (HA 는 patronictl reload)
 
@@ -247,7 +255,7 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 
 
 ================================================================
-3. 설치
+3. 설치 / 버전 올리기 / 삭제
 ================================================================
 
 ▶ 압축 해제
@@ -269,7 +277,9 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 ▶ 디렉토리 구조 확인
 
   pgmon/
-  ├── pgmon.sh              # 메인 실행 파일
+  ├── pgmon.sh              # 메인 실행 파일 (화면)
+  ├── pgmon_ctl.sh          # collector 시작 / 중지 / cron 등록
+  ├── pgmon_check.sh        # 설치 / 수집 점검
   ├── lib/
   │   ├── ui.sh             # 화면 공통 함수
   │   ├── init.sh           # 초기화 / DB 등록 관리
@@ -280,7 +290,11 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
   │   ├── object.sh         # 테이블 / 인덱스
   │   ├── alert.sh          # Alert
   │   ├── settings.sh       # 수집 주기 설정
-  │   └── report.sh         # 리포트
+  │   ├── report.sh         # 리포트
+  │   ├── replication.sh    # 복제
+  │   ├── osmetrics.sh      # OS 지표 (CPU / MEM / Disk)
+  │   ├── collector_ctl.sh  # collector 프로세스 관리
+  │   └── notify.sh         # 알림
   ├── sql/
   │   └── init.sql          # 저장소 DB 초기화 SQL
   ├── collector/
@@ -288,6 +302,30 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
   └── conf/                 # 실행 중 자동 생성
       ├── pgmon.conf        # DB 접속 정보 저장
       └── *.log             # collector 로그
+
+▶ 버전 올리기
+
+  수집한 데이터와 설정은 그대로 두고 프로그램만 바꿉니다. (자동 업그레이드 명령은 아직 없음)
+
+    1) 백업        pg_dump -U postgres -Fc pgmon > pgmon_db.dump ; cp -a pgmon/conf pgmon_conf.bak
+    2) 수집 중지   bash pgmon/pgmon_ctl.sh stop all
+    3) 교체        mv pgmon pgmon.old ; tar -xzf pgmon-X.Y.Z.tar.gz ; mv pgmon-X.Y.Z pgmon
+                   cp -a pgmon.old/conf/. pgmon/conf/
+    4) 저장소      psql -U postgres -d postgres -f pgmon/sql/init.sql
+                   여러 번 실행해도 됨. 없는 테이블 / 컬럼만 추가하고 데이터는 그대로
+    5) 시작        bash pgmon/pgmon_ctl.sh start all ; bash pgmon/pgmon_check.sh
+    6) 이상 없으면 pgmon.old 삭제
+
+  폴더 경로가 바뀌면 crontab 도 바꿔야 합니다: 예전 폴더에서 pgmon_ctl.sh cron-remove, 새 폴더에서 cron-install
+  바뀐 내용은 CHANGELOG.md. 1.0 에서 올릴 때는 9장 ② 비밀번호 확인도 할 것
+
+▶ 삭제
+
+    bash pgmon/pgmon_ctl.sh cron-remove ; bash pgmon/pgmon_ctl.sh stop all
+    rm -rf pgmon                                   # conf/pgmon.conf 에 비밀번호가 있으므로 꼭 삭제
+    psql -U postgres -c "DROP DATABASE pgmon"      # 수집한 데이터까지 지울 때
+    psql -U postgres -c "DROP ROLE pgmon_writer, pgmon_reader, pgmon_owner"
+    대상 DB 에서: DROP OWNED BY pgmon_monitor; DROP ROLE pgmon_monitor;
 
 
 ================================================================
@@ -547,6 +585,7 @@ Alert 발생 현황과 임계값을 관리합니다.
   long_sessions           3     10
   dead_ratio_pct         20     50
   replication_lag_sec    30    120
+  repl_slot_retained_mb 1024  10240
 
   ※ collector가 30초마다 자동으로 체크하고 기록합니다.
   ※ 조건 해소 시 resolved_at이 자동으로 업데이트됩니다.
@@ -583,6 +622,7 @@ Alert 발생 현황과 임계값을 관리합니다.
   vacuum         120
   object         300
   lock            15
+  replication     15
 
 [ 조작 키 ]
   e  : 수집 주기 수정
@@ -665,7 +705,9 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   bash pgmon_ctl.sh start [닉네임|all]
   bash pgmon_ctl.sh stop  [닉네임|all]  (watchdog 재기동 대상에서도 제외)
   bash pgmon_ctl.sh cron-install        재부팅 자동 시작 + 5분 watchdog 을 사용자 crontab 에 등록
-  bash pgmon_ctl.sh log <닉네임>
+  bash pgmon_ctl.sh restart [닉네임|all]
+  bash pgmon_ctl.sh cron-remove         위 crontab 항목 제거
+  bash pgmon_ctl.sh log <닉네임> [줄수]
 
   ※ 상시 수집을 하려면 설치 후 cron-install 을 한 번 실행해 두세요.
 
@@ -726,6 +768,8 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
 
   pgmon/
   ├── pgmon.sh                   메인 실행 파일
+  ├── pgmon_ctl.sh               collector 관리
+  ├── pgmon_check.sh             점검 리포트
   ├── lib/
   │   ├── ui.sh                  색상 / 헤더 / 게이지 등 공통 UI 함수
   │   ├── init.sh                초기화 / conf 저장 / DB 등록 관리
@@ -736,7 +780,11 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   │   ├── object.sh              Object 화면
   │   ├── alert.sh               Alert 화면
   │   ├── settings.sh            설정 화면
-  │   └── report.sh              Report 화면
+  │   ├── report.sh              Report 화면
+  │   ├── replication.sh         복제 화면
+  │   ├── osmetrics.sh           OS 지표
+  │   ├── collector_ctl.sh       collector 프로세스 관리
+  │   └── notify.sh              알림 (다른 스크립트에서도 사용)
   ├── sql/
   │   └── init.sql               저장소 DB 초기화 SQL
   │                              (role / database / schema / table / index 생성)
@@ -747,6 +795,9 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
       ├── pgmon.conf             DB 접속 정보 (권한 600)
       ├── .collector_1.pid       collector 프로세스 PID
       ├── collector_{닉네임}.log collector 실행 로그
+      ├── notify.conf            알림 설정 (notify.conf.sample 을 복사해서 만듦)
+      ├── alerts.log             알림 기록 (log 채널)
+      ├── pgtune_log/            튜닝 결과
       └── reports/               CSV 내보내기 저장 폴더
 
 
