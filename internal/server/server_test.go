@@ -213,6 +213,7 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 func TestOverviewShowsOnlyMine(t *testing.T) {
 	e := setup(t)
 	_, body, _ := e.login("view", pw).do("GET", "/", nil)
+	body = csrfRe.ReplaceAllString(body, "") // 무작위 값에 우연히 "b1" 이 들어가면 실패했음
 	if !strings.Contains(body, "클러스터A") || strings.Contains(body, "비밀") || strings.Contains(body, "b1") {
 		t.Error("권한 없는 클러스터나 그 알림이 보임")
 	}
