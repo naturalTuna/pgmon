@@ -1,8 +1,9 @@
 # pgmonhub
 
-`psql` 과 `bash` 만으로 동작하는 PostgreSQL 터미널 모니터링 툴입니다. 폐쇄망 서버에 파일만 옮겨서 쓸 수 있습니다.
+폐쇄망용 PostgreSQL 모니터링 툴입니다. `psql` 과 `bash` 로 수집하고 터미널이나 웹 화면으로 봅니다. 폐쇄망 서버에 파일만 옮겨서 쓸 수 있습니다.
 
 - **화면**: 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report(CSV) · 복제
+- **웹 화면** (선택): 전체 클러스터 현황, 클러스터 상세, 세션 / statement / 리포트. 클러스터별 유저 권한, HTTPS. 실행 파일 하나, 외부 통신 없음
 - **수집**: DB 별 collector 프로세스가 상주하며 저장소 DB 에 기록 (root 불필요, 화면을 꺼도 계속 수집)
 - **알림**: 로그 / 명령 실행 / webhook
 - **대상 서버에 설치할 것 없음**: 접속 계정과 권한만 있으면 됩니다
@@ -38,6 +39,13 @@ bash pgmonhub_ctl.sh cron-install # 재부팅 자동 시작 + watchdog
 bash pgmonhub_check.sh            # 설치 / 수집 정상 여부 리포트
 ```
 
+웹 화면을 쓰려면 이어서 실행하고 `https://<서버>:8443` 으로 접속합니다 → [가이드 5-13](docs/pgmonhub_가이드.txt)
+
+```bash
+bash pgmonhub_ctl.sh server-setup    # 관리자 비밀번호, HTTPS 인증서
+bash pgmonhub_ctl.sh server-start
+```
+
 PostgreSQL 설치부터 필요하면 [pg_project](https://github.com/naturalTuna/pg_project) 번들을 쓰세요. pgmonhub 가 `monitoring/pgmon/` 에 들어 있습니다.
 
 버전을 올릴 때는 새 폴더에 풀고 옛 폴더를 지정합니다. 수집한 데이터와 설정은 그대로입니다 → [가이드 3장](docs/pgmonhub_가이드.txt)
@@ -55,6 +63,7 @@ bash pgmonhub/pgmonhub_ctl.sh upgrade --from /경로/옛폴더
 ```
 pgmonhub.sh          화면            pgmonhub_ctl.sh    collector 시작 / 중지 / cron 등록
 pgmonhub_check.sh    점검 리포트     manifest.json   버전, 필요한 rpm
+cmd/ internal/    웹 서버 소스 (Go)  bin/            웹 서버 실행 파일 (릴리스 파일에만)
 collector/        수집 데몬       lib/            화면별 함수, 알림(notify.sh)
 sql/init.sql      저장소 스키마   sql/migrations/ 버전별 변경 SQL
 conf/             설정 / 로그 (실행 중 생성)
@@ -82,6 +91,7 @@ notify_alert <FIRED|RESOLVED> <DB 닉네임> <WARN|CRIT> <메트릭> <값> <임�
 ```bash
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=...
 bash tests/test_inputs.sh      # 입력값 / webhook
+bash tests/test_server.sh      # 웹 서버: 권한, 로그인, 인증서 (Go 필요)
 bash tests/test_upgrade.sh     # 1.2.0 설치본을 새 버전으로 올리기
 bash tests/test_security.sh    # 신규 설치, 수집기 SQL 삽입, 파티션, 업그레이드
 ```
@@ -98,7 +108,9 @@ PR 과 main 은 GitHub Actions 가 PG 18 과 13 ~ 17, 19 에서 같은 테스트
 2. main 에서 태그 push: `git tag vX.Y.Z && git push origin vX.Y.Z`
 3. `release` 워크플로가 테스트 후 tarball 과 sha256 을 Release 에 올림
 
-로컬에서 만들어 보려면 `bash scripts/make_release.sh` 를 실행하세요. 같은 내용이면 sha256 이 항상 같습니다.
+로컬에서 만들어 보려면 `bash scripts/make_release.sh` 를 실행하세요 (Go 필요). 같은 내용과 같은 Go 버전(`go.mod` 의 toolchain)이면 sha256 이 항상 같습니다.
+
+릴리스 파일에 든 오픈소스의 라이선스는 `THIRD_PARTY_LICENSES.txt` 에 있습니다.
 
 ## 라이선스
 

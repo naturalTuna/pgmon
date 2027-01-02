@@ -15,6 +15,9 @@
 #                                          */5 * * * *  → watchdog
 #    pgmonhub_ctl.sh cron-remove            위 crontab 항목 제거
 #    pgmonhub_ctl.sh log <닉네임> [줄수]     collector 로그 보기
+#    pgmonhub_ctl.sh server-setup           웹 서버 처음 설정 (인증서, 저장소 계정, 관리자)
+#    pgmonhub_ctl.sh server-start | server-stop | server-restart | server-status
+#    pgmonhub_ctl.sh server-reset-admin [관리자]   관리자 비밀번호를 잊었을 때
 #    pgmonhub_ctl.sh upgrade [--from <옛 폴더>] [--superuser <계정>] [-y]
 #                                          버전 올리기 (설정과 수집 데이터 유지)
 #                                          비밀번호를 묻지 않게 하려면 환경변수 PGMONHUB_SUPER_PASS
@@ -29,6 +32,8 @@ source "${PGMONHUB_HOME}/lib/ui.sh"
 source "${PGMONHUB_HOME}/lib/init.sh"
 # shellcheck source=lib/collector_ctl.sh
 source "${PGMONHUB_HOME}/lib/collector_ctl.sh"
+# shellcheck source=lib/server_ctl.sh
+source "${PGMONHUB_HOME}/lib/server_ctl.sh"
 # shellcheck source=lib/upgrade.sh
 source "${PGMONHUB_HOME}/lib/upgrade.sh"
 
@@ -61,6 +66,7 @@ cmd_status() {
             printf "%-20s ${C_BRED}%-10s${C_RESET} %-8s %-6s %s\n" "$nick" "중지" "-" "$want" "$(_cc_log "$nick")"
         fi
     done
+    cmd_server_status
     if up_cron_has "$PGMONHUB_HOME"; then
         echo "crontab: 등록됨 (재부팅 자동 시작 + 5분 watchdog)"
     else
@@ -86,6 +92,9 @@ cmd_stop() {
 cmd_watchdog() {
     local i nick
     mkdir -p "$CC_RUN_DIR"
+    if [[ -f "$SRV_WANT" ]] && ! srv_pid >/dev/null; then
+        srv_start && echo "[$(date '+%Y-%m-%d %H:%M:%S')] 웹 서버 죽어 있음 → 재기동 (PID $(srv_pid))" || echo "[$(date '+%Y-%m-%d %H:%M:%S')] 웹 서버 재기동 실패"
+    fi >> "$WD_LOG" 2>&1
     for i in $(seq 1 "${TARGET_COUNT:-0}"); do
         nick=$(_cc_nick "$i")
         cc_rotate_log "$nick"
@@ -105,7 +114,7 @@ cmd_cron_install() {
     cur=$(up_cron_without "$PGMONHUB_HOME")
     {
         [[ -n "$cur" ]] && echo "$cur"
-        echo "@reboot sleep 60 && bash ${SELF} start all >> ${WD_LOG} 2>&1"
+        echo "@reboot sleep 60 && bash ${SELF} start all >> ${WD_LOG} 2>&1; bash ${SELF} watchdog >> ${WD_LOG} 2>&1"
         echo "*/5 * * * * bash ${SELF} watchdog >> ${WD_LOG} 2>&1"
     } | crontab - && echo "✔ crontab 등록 완료 (재부팅 시 자동 시작, 5분마다 watchdog)"
 }
@@ -124,6 +133,12 @@ case "${1:-status}" in
     watchdog)     cmd_watchdog ;;
     cron-install) cmd_cron_install ;;
     cron-remove)  cmd_cron_remove ;;
+    server-setup)   shift; cmd_server_setup "$@" ;;
+    server-start)   cmd_server_start ;;
+    server-stop)    srv_stop; echo "■ 웹 서버 중지" ;;
+    server-restart) srv_stop; cmd_server_start ;;
+    server-status)  cmd_server_status ;;
+    server-reset-admin) cmd_server_reset_admin "${2:-admin}" ;;
     upgrade)      shift; cmd_upgrade "$@" ;;
     log)          tail -n "${3:-50}" "$(_cc_log "${2:?닉네임 필요}")" ;;
     -h|--help|help) sed -n '/^#  사용법/,/^# ====/p' "$0" | sed 's/^#//' ;;

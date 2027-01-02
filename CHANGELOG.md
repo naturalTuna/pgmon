@@ -2,6 +2,17 @@
 
 버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmonhub-X.Y.Z.tar.gz` (1.2.0 까지는 `pgmon-X.Y.Z.tar.gz`) 가 모두 같습니다.
 
+## [1.4.0] - 2027-01-02
+
+**웹 화면 추가 (`pgmonhub-server`)**. 수집기와 터미널 화면은 그대로이고, 켜지 않으면 아무것도 바뀌지 않습니다.
+
+- 전체 클러스터 대시보드, 클러스터 상세 대시보드, DB 별 세션 / statement / vacuum / 오브젝트 / 복제 / 알림 / 리포트(CSV) / 수집 설정
+- 로그인과 클러스터별 권한 (관리자 / 운영자 / 조회), 감사 기록
+- HTTPS 기본. 자체 서명 인증서로 시작하고 회사 인증서로 재시작 없이 교체
+- statement 는 누적값이 아니라 고른 기간에 늘어난 양으로 표시. 통계를 초기화해도 맞게 계산
+- `pgmonhub_ctl.sh server-setup / server-start / server-stop / server-restart / server-status / server-reset-admin`. watchdog 이 웹 서버도 살림
+- 저장소 변경 `002_web_server`: `pgmon_app` 스키마와 `pgmon_server` 역할. 1.3.0 이전에서는 `upgrade` 를 먼저 실행
+
 ## [1.3.0] - 2027-01-02
 
 **이름을 `pgmon` 에서 `pgmonhub` 로 바꿨습니다.** 옛 명령, `conf/pgmon.conf`, `PGMON_*` 환경변수도 계속 동작합니다.

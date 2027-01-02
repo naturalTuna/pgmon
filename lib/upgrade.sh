@@ -70,6 +70,7 @@ cmd_upgrade() {
         # 실행 중이거나 watchdog 대상이던 것만 나중에 다시 시작
         if [[ -f "$from/conf/run/collector_${nick}.want" ]] || ( CC_RUN_DIR="$from/conf/run"; cc_is_running "$nick" ); then run+=("$nick"); fi
     done
+    local had_srv=false; [[ -f "$from/conf/run/server.want" ]] && had_srv=true
     local had_cron=false; up_cron_has "$from" && had_cron=true
 
     echo "버전 올리기"
@@ -77,6 +78,7 @@ cmd_upgrade() {
     echo "  프로그램     ${PGMONHUB_HOME}"
     echo "  저장소       ${REPO_HOST}:${REPO_PORT}/pgmon  스키마 버전 ${cur} → ${need}"
     echo "  수집기       ${#run[@]}개 중지 후 다시 시작: ${run[*]:-없음}"
+    $had_srv && echo "  웹 서버      중지 후 다시 시작"
     echo "  crontab      $($had_cron && echo "새 폴더로 바꿈" || echo "등록 안 돼 있음 (그대로)")"
     echo "먼저 백업하세요:  pg_dump -h ${REPO_HOST} -p ${REPO_PORT} -U ${su} -Fc pgmon > pgmon_db.dump"
     if ! $yes; then
@@ -92,6 +94,8 @@ cmd_upgrade() {
     for nick in "${run[@]}"; do
         flock -w 40 "$from/conf/run/collector_${nick}.lock" true || echo "⚠ ${nick}: 옛 수집기의 잠금이 풀리지 않았습니다" >&2
     done
+
+    $had_srv && ( SRV_PID="$from/conf/run/server.pid" SRV_WANT="$from/conf/run/server.want"; srv_stop )
 
     # ── 3. 설정 ──────────────────────────────────────────────
     local newconf="${PGMONHUB_HOME}/conf/pgmonhub.conf" added="" f b
@@ -117,12 +121,14 @@ cmd_upgrade() {
         if $move; then while read -r b; do rm -rf "${PGMONHUB_HOME}/conf/${b:?}"; done < "$added"; rm -f "$added"
         elif [[ "$oldconf" != "$newconf" ]]; then mv "$newconf" "$oldconf"; fi
         (( ${#run[@]} )) && _up_collectors "$from" start "${run[@]}"
+        $had_srv && env -u PGMONHUB_HOME bash "$from/pgmonhub_ctl.sh" server-start
         _up_die "저장소 변경에 실패해 설정을 되돌리고 수집기를 다시 시작했습니다. 수집 데이터는 그대로입니다"
     fi
     [[ -n "$added" ]] && rm -f "$added"
 
     # ── 5. 수집 시작 / crontab ───────────────────────────────
     (( ${#run[@]} )) && _up_collectors "$PGMONHUB_HOME" start "${run[@]}"
+    $had_srv && cmd_server_start
     if $had_cron; then
         up_cron_without "$from" "$PGMONHUB_HOME" | { cat; echo; } | sed '/^$/d' | crontab -
         cmd_cron_install

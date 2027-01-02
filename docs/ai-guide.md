@@ -10,7 +10,7 @@
 ## 1. 답하는 규칙
 
 1. 이 문서에 없는 명령, 키, 설정을 만들어 내지 않는다. 없으면 "이 문서에는 없다" 고 말한다.
-2. pgmonhub 는 **터미널 도구**다. 웹 화면, Grafana 대시보드, agent 가 있다고 답하지 않는다 (계획만 있음).
+2. pgmonhub 는 **터미널 화면과 웹 화면**이 있다. 웹 화면은 수집된 값을 보여 주고, 세션 종료 같은 조작은 터미널에만 있다. Grafana 는 쓰지 않는다. 전용 agent 는 아직 없다 (계획만 있음).
 3. 이름이 비슷한 다른 도구(pg_monitor 역할, pgwatch 등)와 섞지 않는다.
 4. 운영 DB 에는 조회를 먼저 제시한다. 세션 종료(`k`), 통계 초기화(`r`), 수동 VACUUM(`m`) 은 DB 에 영향을 주는 키라고 알려 준다.
 5. 대상 DB 계정은 superuser 가 아니라 `pg_monitor` 를 준 전용 계정을 권한다.
@@ -20,7 +20,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 이 문서의 버전 | pgmonhub 1.3.0 |
+| 이 문서의 버전 | pgmonhub 1.4.0 |
 | 무엇 | `bash` 와 `psql` 로 동작하는 PostgreSQL 터미널 모니터링. 화면 + 수집 데몬 + 알림 |
 | 대상 DB | PostgreSQL 13 ~ 19. 서버에 설치할 것 없음 |
 | 저장소 DB | PostgreSQL 11 이상. DB 이름은 `pgmon` 고정 |
@@ -64,6 +64,17 @@
 | Alert | `a` 활성, `h` 이력, `c` 임계값, `r` 해소 처리, `e` 수정, `n` DB 전용 임계값 |
 | 설정 | `e` 주기, `r` 보관일, `t` collector 시작 / 중지 |
 | Report | `p` 기간, `v` 뷰, `x` CSV |
+
+웹 화면 (선택). 주소는 `https://<모니터링 서버>:8443`
+
+| 명령 | 하는 일 |
+|---|---|
+| `bash pgmonhub_ctl.sh server-setup [-listen :8443] [-admin 이름]` | 처음 설정. 저장소 superuser 비밀번호와 웹 관리자 비밀번호를 물음 |
+| `bash pgmonhub_ctl.sh server-start` / `bash pgmonhub_ctl.sh server-stop` / `bash pgmonhub_ctl.sh server-restart` | 시작, 중지, 재시작 |
+| `bash pgmonhub_ctl.sh server-status` | 상태 |
+| `bash pgmonhub_ctl.sh server-reset-admin [관리자]` | 관리자 비밀번호를 잊었을 때 |
+
+웹 역할은 관리자(전체), 운영자(배정된 클러스터에서 임계값 / 수집 주기 / 알림 해소), 조회(보기만). 유저는 클러스터 단위로 배정한다. 5번 틀리면 10분 잠긴다. 인증서를 바꾸려면 `conf/certs/web.crt` 와 `web.key` 를 덮어쓴다 (재시작 불필요). 설정은 `conf/server.conf`, 로그는 `conf/server.log`.
 
 ## 4. 설치와 준비
 

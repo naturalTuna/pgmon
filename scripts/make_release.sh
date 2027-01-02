@@ -6,6 +6,7 @@
 #   사용: bash scripts/make_release.sh            → dist/pgmonhub-X.Y.Z.tar.gz, .sha256
 #   버전은 manifest.json, 파일 시각은 CHANGELOG.md 의 해당 버전 날짜를 쓴다.
 #   → 같은 내용이면 언제 어디서 만들어도 sha256 이 같음 (pg_project 의 modules.lock 과 대조하는 값)
+#   웹 서버 실행 파일은 go.mod 의 toolchain 버전으로 빌드해야 sha256 이 같음
 #   git 에 커밋된 내용만 담는다 → conf/pgmonhub.conf(비밀번호) 같은 실행 산출물이 섞이지 않음
 # =============================================================
 set -euo pipefail
@@ -22,10 +23,12 @@ NAME="pgmonhub-$VER"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/$NAME" dist
 # 레포 관리용 파일(.github, .gitignore, scripts)은 빼고 담는다
-git archive HEAD -- . ':(exclude).github' ':(exclude).gitignore' ':(exclude)scripts' | tar -xf - -C "$W/$NAME"
+git archive HEAD -- . ':(exclude).github' ':(exclude).gitignore' ':(exclude)scripts' \
+    ':(exclude)cmd' ':(exclude)internal' ':(exclude)go.mod' ':(exclude)go.sum' | tar -xf - -C "$W/$NAME"
+mkdir "$W/$NAME/bin"; bash scripts/build_server.sh "$W/$NAME/bin"      # 웹 서버 (amd64, arm64)
 find "$W/$NAME" -type d -exec chmod 755 {} +
 find "$W/$NAME" -type f -exec chmod 644 {} +
-find "$W/$NAME" -type f -name '*.sh' -exec chmod 755 {} +
+find "$W/$NAME" -type f \( -name '*.sh' -o -path '*/bin/*' \) -exec chmod 755 {} +
 
 # 순서 / 시각 / 소유자를 고정하고 gzip 헤더의 시각도 제거 (재현 가능한 tarball)
 LC_ALL=C tar --sort=name --format=ustar --mtime="$DATE 00:00:00Z" --owner=0 --group=0 --numeric-owner \

@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "20 21 * * 0"   # 매주 월요일 06:20 (KST): 코드가 그대로여도 새로 알려진 취약점 확인
   workflow_call:        # release.yml 이 태그에서 같은 검사를 다시 돌림
 permissions:
   contents: read
@@ -36,6 +38,9 @@ jobs:
       PGPASSWORD: ci-only
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: psql 18 / bc 설치
         run: |
           sudo apt-get update -q
@@ -55,9 +60,22 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Go 검사 (형식, vet, 내려받은 라이브러리의 해시)
+        run: |
+          [[ -z "$(gofmt -l cmd internal)" ]] || { gofmt -d cmd internal; exit 1; }
+          go mod verify && go vet ./...
+      - name: 알려진 취약점
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: 문법 검사
         run: |
           git ls-files '*.sh' | while read -r f; do bash -n "$f" || exit 1; done
           git ls-files '*.sh' | xargs shellcheck -S error
       - name: 릴리스 tarball 생성
         run: bash scripts/make_release.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: EL8 / EL9 에서 실행되는지
+        run: |
+          mkdir x && tar -xzf dist/*.tar.gz -C x --strip-components=1
+          for v in 8 9; do docker run --rm -v "$PWD/x:/x:ro" rockylinux:$v /x/bin/pgmonhub-server-amd64 version; done
