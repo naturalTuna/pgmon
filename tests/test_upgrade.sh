@@ -130,6 +130,17 @@ PGMONHUB_SUPER_PASS="$SUPW" bash "$IN/pgmon_ctl.sh" upgrade -y >"$W/o" 2>&1; rc=
 chk "데이터 그대로" "$(fp "$T0")" "$F0"; running "$IN" && grows && ok "수집 계속" || bad "수집 안 됨"
 bash "$IN/pgmon_check.sh" --wait 8 > "$W/o" 2>&1; grep -q "PASS.*C1 스키마 버전" "$W/o" && grep -q "PASS.*C5" "$W/o" && ok "점검 리포트 (옛 이름으로 실행)" || { bad "점검"; grep -E "FAIL|C1|C5" "$W/o"; }
 
+# 중지할 때 수집기의 자식(sleep / psql)이 중복 실행 방지 잠금을 쥔 채 남으면 새 수집기가 바로 꺼졌음 (1.2.0 까지)
+#   5초 대기가 막 시작됐을 때 중지해야 재현됨 (중지는 4초 기다린 뒤 강제 종료) → 그 순간에 맞춰 restart
+n=0
+for i in 1 2 3; do
+    p=$(cat "$IN/conf/run/collector_db1.pid"); s0=$(pgrep -P "$p" -fx "sleep 5")
+    for _ in $(seq 200); do s1=$(pgrep -P "$p" -fx "sleep 5"); [[ -n "$s1" && "$s1" != "$s0" ]] && break; sleep 0.05; done
+    bash "$IN/pgmonhub_ctl.sh" restart all >/dev/null; sleep 2; running "$IN" && n=$((n+1))
+    bash "$IN/pgmonhub_ctl.sh" start all >/dev/null; sleep 2
+done
+chk "대기 중에 restart 해도 수집기가 살아 있음" "$n" 3
+
 echo "== 5. 옛 이름 환경변수로 알림 =="
 ( unset PGMONHUB_HOME; export PGMON_HOME="$IN"; source "$IN/lib/notify.sh"; NOTIFY_CHANNELS="log,command"
   NOTIFY_COMMAND="echo \"\$PGMON_MESSAGE/\$PGMONHUB_MESSAGE\" > $W/cmd"; notify_alert FIRED c1 CRIT vip_state DOWN OK "옛호출" )

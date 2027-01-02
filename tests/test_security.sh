@@ -13,7 +13,7 @@
 #   3. 보관기간: 오래된 날짜 파티션 DROP
 #   4. 기존 설치본에 새 init.sql 재실행: 오류 없음, 저장돼 있던 대상 비번 삭제, 테이블 구조 유지
 #
-#  ⚠ 테스트용 PG 에서만 실행 (pgmonhub / tgt DB 와 pgmon_* / mon 역할을 만들고 지움)
+#  ⚠ 테스트용 PG 에서만 실행 (pgmon / tgt DB 와 pgmon_* / mon 역할을 만들고 지움)
 #     pgmon DB 가 이미 있으면 중단 (PGMONHUB_TEST_FORCE=1 로 무시)
 #  사용: PGPASSWORD=<superuser 비번> bash tests/test_security.sh
 #        (TCP 127.0.0.1:5432, superuser=postgres. PGHOST/PGPORT/PGSUPER 로 변경)

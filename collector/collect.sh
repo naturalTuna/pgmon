@@ -44,21 +44,21 @@ _tpsql() {
     #   → 잠금은 3초, 쿼리는 30초 넘으면 그 회차 수집만 실패하고 다음 메트릭으로 진행
     PGOPTIONS="-c lock_timeout=${PGMONHUB_LOCK_TIMEOUT} -c statement_timeout=${PGMONHUB_STMT_TIMEOUT}" \
     PGPASSWORD="$pass" psql -h "$host" -p "$port" \
-        -U "$user" -d "$dbname" -At -F "$FS" -c "$1" 2>/dev/null
+        -U "$user" -d "$dbname" -At -F "$FS" -c "$1" 2>/dev/null 9>&-
 }
 
 _rpsql() {
     PGPASSWORD="$REPO_PASS" psql \
         -h "$REPO_HOST" -p "$REPO_PORT" \
         -U "$REPO_USER" -d "$REPO_DBNAME" \
-        -Atc "$1" 2>/dev/null
+        -Atc "$1" 2>/dev/null 9>&-
 }
 
 _rpsql_exec() {
     PGPASSWORD="$REPO_PASS" psql \
         -h "$REPO_HOST" -p "$REPO_PORT" \
         -U "$REPO_USER" -d "$REPO_DBNAME" \
-        -c "$1" -q 2>/dev/null
+        -c "$1" -q 2>/dev/null 9>&-
 }
 
 # ── SQL 값 헬퍼 (저장소 INSERT 용 — 위 [보안 원칙] 참고) ─────
@@ -82,7 +82,9 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [collector:${NICK}] $*"; }
 # ── 같은 DB collector 중복 실행 방지 (flock) ─────────────────
 mkdir -p "${PGMONHUB_HOME}/conf/run"
 exec 9> "${PGMONHUB_HOME}/conf/run/collector_${NICK}.lock"
-if ! flock -n 9; then
+#  자식(psql / sleep)에는 잠금(fd 9)을 넘기지 않는다 (9>&-). 수집기가 강제 종료된 뒤 자식만 남아
+#  잠금을 쥐고 있으면 새 수집기가 시작하자마자 꺼졌음. 1.2.0 수집기의 자식이 남아 있을 수 있어 10초까지 기다림
+if ! flock -w 10 9; then
     log "이미 실행 중인 collector 가 있어 종료합니다"
     exit 0
 fi
@@ -679,5 +681,7 @@ while true; do
         PURGE_LAST=$NOW
     fi
 
-    sleep 5
+    # 백그라운드 + wait: 중지 신호를 받으면 5초를 기다리지 않고 바로 끝남
+    sleep 5 9>&- &
+    wait $!
 done
