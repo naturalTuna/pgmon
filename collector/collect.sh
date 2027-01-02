@@ -195,7 +195,11 @@ VALUES (${DB_ID}, '', '', $(_q "$(_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_k1}
 # ── Dashboard / Server Info 수집 ─────────────────────────────
 collect_dashboard() {
     (( DOWN_SINCE > 0 )) && { insert_down_row; return; }
-    os_collect "${TARGET_IDX}" || log "OS 지표 수집 실패 (pg_read_server_files 권한 / SSH 키 확인)"
+    # 못 읽은 것은 0 이 아니라 NULL 로 남김 (리포트 평균이 낮아지거나 알림이 잘못 해소되지 않게)
+    os_collect "${TARGET_IDX}" || {
+        log "OS 지표 수집 실패 (pg_read_server_files 권한 / SSH 키 확인)"
+        CPU_USAGE=""; MEM_TOTAL=""; MEM_USED=""; MEM_PCT=""; SWAP_TOTAL=""; SWAP_USED=""; SWAP_PCT=""; DISK_READ_KB=""; DISK_WRITE_KB=""
+    }
 
     local pg_version hostname ha_role is_recovery
     local wal_bytes tot_sess act idle itx long_s long_sql lck vac dead
@@ -248,9 +252,9 @@ INSERT INTO pgmon.snap_server_info (
     $(_n "${tot_sess:-0}"), $(_n "${act:-0}"), $(_n "${idle:-0}"),
     $(_n "${itx:-0}"), $(_n "${long_s:-0}"), $(_n "${long_sql:-0}"),
     $(_n "${lck:-0}"), $(_n "${vac:-0}"), $(_n "${dead:-0}"),
-    $(_n "${CPU_USAGE:-0}"), $(_n "${MEM_TOTAL:-0}"), $(_n "${MEM_USED:-0}"), $(_n "${MEM_PCT:-0}"),
-    $(_n "${SWAP_TOTAL:-0}"), $(_n "${SWAP_USED:-0}"), $(_n "${SWAP_PCT:-0}"),
-    $(_n "${DISK_READ_KB:-0}"), $(_n "${DISK_WRITE_KB:-0}")
+    $(_n "$CPU_USAGE"), $(_n "$MEM_TOTAL"), $(_n "$MEM_USED"), $(_n "$MEM_PCT"),
+    $(_n "$SWAP_TOTAL"), $(_n "$SWAP_USED"), $(_n "$SWAP_PCT"),
+    $(_n "$DISK_READ_KB"), $(_n "$DISK_WRITE_KB")
 )"
 }
 
@@ -598,9 +602,9 @@ ORDER BY collected_at DESC LIMIT 1")
     IFS='|' read -r cpu mem swap lck itx lng <<< "$snap"
 
     # 임계값 로드
-    _check_metric "cpu_usage_pct"        "${cpu:-0}"
-    _check_metric "mem_usage_pct"        "${mem:-0}"
-    _check_metric "swap_usage_pct"       "${swap:-0}"
+    [[ -z "$cpu" ]] || _check_metric "cpu_usage_pct"        "$cpu"
+    [[ -z "$mem" ]] || _check_metric "mem_usage_pct"        "$mem"
+    [[ -z "$swap" ]] || _check_metric "swap_usage_pct"       "$swap"
     _check_metric "lock_count"           "${lck:-0}"
     _check_metric "idle_in_tx_sessions"  "${itx:-0}"
     _check_metric "long_sessions"        "${lng:-0}"
