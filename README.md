@@ -5,8 +5,16 @@
 - **화면**: 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report(CSV) · 복제
 - **수집**: DB 별 collector 프로세스가 상주하며 저장소 DB 에 기록 (root 불필요, 화면을 꺼도 계속 수집)
 - **알림**: 로그 / 명령 실행 / webhook
+- **대상 서버에 설치할 것 없음**: 접속 계정과 권한만 있으면 됩니다
 
-자세한 설명: [docs/pgmon_가이드.txt](docs/pgmon_가이드.txt) ([PDF](docs/pgmon_가이드.pdf)) · 변경 이력: [CHANGELOG.md](CHANGELOG.md)
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [docs/pgmon_가이드.txt](docs/pgmon_가이드.txt) ([PDF](docs/pgmon_가이드.pdf)) | 구조, 준비, 설치, 버전 올리기, 화면별 사용법, 문제 해결, 보안 |
+| [docs/comparison.md](docs/comparison.md) | pg_activity, pgCenter, pgwatch, PgHero 와 비교 |
+| [docs/ai-guide.md](docs/ai-guide.md) | **생성형 AI 에 첨부하는 안내서**. 이 파일을 주고 사용법을 물어보세요 |
+| [CHANGELOG.md](CHANGELOG.md) | 변경 이력 |
 
 ## 호환 범위
 
@@ -32,6 +40,8 @@ bash pgmon_check.sh            # 설치 / 수집 정상 여부 리포트
 
 PostgreSQL 설치부터 필요하면 [pg_project](https://github.com/naturalTuna/pg_project) 번들을 쓰세요. pgmon 이 `monitoring/pgmon/` 에 들어 있습니다.
 
+버전을 올릴 때는 `conf/` 를 그대로 두고 프로그램을 바꾼 뒤 `sql/init.sql` 을 한 번 다시 실행합니다 → [가이드 3장](docs/pgmon_가이드.txt)
+
 `conf/pgmon.conf` 에는 DB 비밀번호가 평문으로 들어갑니다 (권한 600). git 에 올라가지 않도록 `.gitignore` 에 넣어 두었습니다.
 
 ## 구조
@@ -41,7 +51,7 @@ pgmon.sh          화면            pgmon_ctl.sh    collector 시작 / 중지 / 
 pgmon_check.sh    점검 리포트     manifest.json   버전, 필요한 rpm
 collector/        수집 데몬       lib/            화면별 함수, 알림(notify.sh)
 sql/init.sql      저장소 스키마   conf/           설정 / 로그 (실행 중 생성)
-tests/            테스트          docs/           가이드
+tests/            테스트          docs/           가이드, 비교, AI 안내서
 ```
 
 ## 다른 도구와의 연결
