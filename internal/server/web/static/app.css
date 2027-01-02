@@ -109,3 +109,7 @@ button{background:var(--accent);color:var(--accent-ink);border:1px solid var(--a
 .ends{display:grid;gap:8px}.ends label{display:grid;gap:3px;font-size:13px}.step{display:flex;align-items:center;gap:10px;font-size:13px}.ends input{width:100%}
 .chart .u-select{background:var(--accent);opacity:.18}
 @media (max-width:720px){.pick{position:static}.when{position:relative}.panel{left:0;right:0;width:auto;top:100%}.seg a{padding:7px 11px}}
+.tip.pin{pointer-events:auto;border-color:var(--accent)}.tip .go{margin:5px 0 0;padding-top:5px;border-top:1px solid var(--hair)}.tip .dash,.legend .dash{background:repeating-linear-gradient(90deg,var(--c,var(--ink2)) 0 3px,transparent 3px 6px)}
+.moment{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}.acts-log h2{margin:0 0 4px}.acts-log{background:var(--surface);border-left:4px solid var(--accent);padding:10px 14px;margin-bottom:12px}.acts-log p{margin:2px 0}.acts-log .failed,.acts-log .expired{color:var(--crit-ink)}
+h2+.legend{margin-top:0}td.do{white-space:nowrap}td.do form{display:flex;justify-content:flex-end}td.do button.small{padding:1px 9px;margin:0 0 0 5px}.where .tools{margin:0}.sev.crit+.sev{margin-left:8px}
+#long td.query{min-width:110px}#long td.do{padding-left:0}#long td:first-child{white-space:nowrap}.forms td form{align-items:center;gap:8px}

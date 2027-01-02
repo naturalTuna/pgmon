@@ -253,6 +253,14 @@ func parseTemplates() *template.Template {
 			}
 			return "?" + n.Encode()
 		},
+		"full": func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
+		// 지난 시각의 세션을 보다가 노드를 바꾸면 같은 시각을 이어서
+		"atQuery": func(v any) template.URL {
+			if o, _ := v.(*moment); o != nil {
+				return template.URL(fmt.Sprintf("?at=%d", o.At.Unix()))
+			}
+			return ""
+		},
 		"day": func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04") },
 		"numeric": func(k kind) bool {
 			return k == kNum || k == kDec || k == kBytes || k == kPct || k == kHit || k == kMs || k == kSec

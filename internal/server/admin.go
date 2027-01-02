@@ -49,15 +49,16 @@ func (s *Server) adminClusters(q *req) error {
 		ID         int
 		Name, Addr string
 		Cluster    int
+		Kill       bool
 	}
 	var dbs []db
 	var d db
-	rows, err := s.db.Query(q.ctx, `SELECT r.db_id, r.nickname, r.host || ':' || r.port || '/' || r.dbname, coalesce(m.cluster_id, 0)
+	rows, err := s.db.Query(q.ctx, `SELECT r.db_id, r.nickname, r.host || ':' || r.port || '/' || r.dbname, coalesce(m.cluster_id, 0), r.allow_session_kill
 		FROM pgmon.registered_db r LEFT JOIN pgmon_app.cluster_member m USING (db_id) WHERE r.active ORDER BY m.cluster_id NULLS FIRST, r.nickname`)
 	if err != nil {
 		return err
 	}
-	if _, err = pgx.ForEachRow(rows, []any{&d.ID, &d.Name, &d.Addr, &d.Cluster}, func() error { dbs = append(dbs, d); return nil }); err != nil {
+	if _, err = pgx.ForEachRow(rows, []any{&d.ID, &d.Name, &d.Addr, &d.Cluster, &d.Kill}, func() error { dbs = append(dbs, d); return nil }); err != nil {
 		return err
 	}
 	return s.render(q, 200, "admin-clusters", "클러스터 관리", m{"Clusters": cs, "DBs": dbs})
@@ -106,6 +107,10 @@ func (s *Server) adminClustersPost(q *req) error {
 			_, err = s.db.Exec(q.ctx, `INSERT INTO pgmon_app.cluster_member (db_id, cluster_id) VALUES ($1, $2) ON CONFLICT (db_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id`, db, id)
 		}
 		detail = fmt.Sprintf("db=%d cluster=%d", db, id)
+	case "kill":
+		db, _ := strconv.Atoi(f("db"))
+		_, err = s.db.Exec(q.ctx, `UPDATE pgmon.registered_db SET allow_session_kill = $2 WHERE db_id = $1`, db, f("on") != "")
+		detail = fmt.Sprintf("db=%d on=%v", db, f("on") != "")
 	default:
 		return fail(400, "모르는 동작입니다.")
 	}

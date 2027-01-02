@@ -27,7 +27,10 @@ func routes() []route {
 
 		{"GET", c, clusterView, (*Server).clusterPage},
 		{"GET", c + "/series", clusterView, (*Server).seriesJSON},
+		{"GET", c + "/load", clusterView, (*Server).loadJSON},
+		{"GET", d + "/load", clusterView, (*Server).loadPage},
 		{"GET", d + "/sessions", clusterView, (*Server).sessions},
+		{"POST", d + "/sessions/kill", clusterOperate, (*Server).sessionKill},
 		{"GET", d + "/statements", clusterView, (*Server).statements},
 		{"GET", d + "/statements/{qid}", clusterView, (*Server).statement},
 		{"GET", d + "/view/{key}", clusterView, (*Server).viewPage},
@@ -217,44 +220,54 @@ func (s *Server) overview(q *req) error {
 		"Alerts": alerts, "Unassigned": unassigned, "Now": time.Now()})
 }
 
+// Self 는 수집기가 세션을 읽는 쿼리 자신
+func (x session) Self() bool { return strings.Contains(x.Query, "replace(application_name") }
+
 type session struct {
+	Snap                   int64
 	PID                    int
 	User, App, Addr, State string
 	Wait, Query            string
 	Dur                    float64
 	BlockedBy              string
 	Blocks                 int
+	Root                   int // 맨 처음 막은 세션이면 밀려 있는 세션 수
 }
 
 // loadSessions 는 마지막 수집분. ok=false 면 수집이 꺼졌거나 멈춘 것
-func (s *Server) loadSessions(q *req, db int) (out []session, at *time.Time, ok bool, err error) {
+func (s *Server) loadSessions(q *req, db int, when *time.Time) (out []session, at *time.Time, ok bool, err error) {
 	var iv int
 	err = s.db.QueryRow(q.ctx, `SELECT (SELECT max(collected_at) FROM pgmon.snap_session WHERE db_id = $1),
 		coalesce((SELECT CASE WHEN enabled THEN interval_sec ELSE 0 END FROM pgmon.collection_config WHERE db_id = $1 AND metric_name = 'session'), 60)`, db).Scan(&at, &iv)
 	if err != nil || at == nil {
 		return nil, nil, false, err
 	}
-	if time.Since(*at) > time.Duration(max(3*iv+15, 60))*time.Second {
+	if when != nil {
+		at = when
+	} else if time.Since(*at) > time.Duration(max(3*iv+15, 60))*time.Second {
 		return nil, at, false, nil
 	}
-	rows, err := s.db.Query(q.ctx, `SELECT pid, coalesce(usename, ''), coalesce(appname, ''), coalesce(client_addr, ''), coalesce(state, ''),
+	rows, err := s.db.Query(q.ctx, `SELECT snap_id, pid, coalesce(usename, ''), coalesce(appname, ''), coalesce(client_addr, ''), coalesce(state, ''),
 		concat_ws(' / ', nullif(wait_event_type, ''), nullif(wait_event, '')), coalesce(query, ''), coalesce(duration_sec, 0)::float8
 		FROM pgmon.snap_session WHERE db_id = $1 AND collected_at = $2`, db, *at)
 	if err != nil {
 		return nil, at, false, err
 	}
 	var x session
-	if _, err = pgx.ForEachRow(rows, []any{&x.PID, &x.User, &x.App, &x.Addr, &x.State, &x.Wait, &x.Query, &x.Dur}, func() error { out = append(out, x); return nil }); err != nil {
+	if _, err = pgx.ForEachRow(rows, []any{&x.Snap, &x.PID, &x.User, &x.App, &x.Addr, &x.State, &x.Wait, &x.Query, &x.Dur}, func() error { out = append(out, x); return nil }); err != nil {
 		return nil, at, false, err
 	}
 	// 잠금은 따로 수집되므로 세션 수집 시각과 가까운 것만 붙임
 	rows, err = s.db.Query(q.ctx, `SELECT DISTINCT blocking_pid, blocked_pid FROM pgmon.snap_lock WHERE db_id = $1
-		AND collected_at = (SELECT max(collected_at) FROM pgmon.snap_lock WHERE db_id = $1) AND collected_at > $2::timestamptz - interval '20 seconds'`, db, *at)
+		AND collected_at = (SELECT collected_at FROM pgmon.snap_lock WHERE db_id = $1 AND collected_at BETWEEN $2::timestamptz - interval '20 seconds' AND $2::timestamptz + interval '20 seconds'
+			ORDER BY abs(extract(epoch FROM collected_at - $2::timestamptz)) LIMIT 1)`, db, *at)
 	if err != nil {
 		return nil, at, false, err
 	}
 	var b, w int
+	var edges [][2]int
 	_, err = pgx.ForEachRow(rows, []any{&b, &w}, func() error {
+		edges = append(edges, [2]int{b, w})
 		for i := range out {
 			if out[i].PID == w {
 				out[i].BlockedBy = strings.TrimPrefix(out[i].BlockedBy+", "+strconv.Itoa(b), ", ")
@@ -265,6 +278,7 @@ func (s *Server) loadSessions(q *req, db int) (out []session, at *time.Time, ok 
 		}
 		return nil
 	})
+	markRoots(out, edges)
 	return out, at, true, err
 }
 
@@ -278,6 +292,7 @@ func (s *Server) clusterPage(q *req) error {
 	var err error
 	type slow struct {
 		Node *Node
+		Kill bool
 		session
 	}
 	var long []slow
@@ -288,14 +303,18 @@ func (s *Server) clusterPage(q *req) error {
 	var top []stmt
 	for _, n := range q.cluster.Nodes {
 		var ss []session
+		kill, err := s.canKill(q, n.ID)
+		if err != nil {
+			return err
+		}
 		if part != "top" {
-			if ss, _, _, err = s.loadSessions(q, n.ID); err != nil {
+			if ss, _, _, err = s.loadSessions(q, n.ID, nil); err != nil {
 				return err
 			}
 		}
 		for _, x := range ss {
 			if x.State != "idle" && x.State != "" && (x.Dur >= 1 || x.BlockedBy != "") {
-				long = append(long, slow{n, x})
+				long = append(long, slow{n, kill, x})
 			}
 		}
 		if part == "live" {
@@ -333,6 +352,13 @@ func (s *Server) seriesJSON(q *req) error {
 	if err != nil {
 		return err
 	}
+	var old []*seriesNode
+	past, cmp := r.past(q.r.URL.Query().Get("cmp"))
+	if cmp {
+		if _, old, err = s.series(q.ctx, q.cluster, past); err != nil {
+			return err
+		}
+	}
 	type ev struct {
 		T    int64  `json:"t"`
 		Sev  string `json:"sev"`
@@ -352,7 +378,7 @@ func (s *Server) seriesJSON(q *req) error {
 	if _, err = pgx.ForEachRow(rows, []any{&e.T, &e.Sev, &e.Text}, func() error { evs = append(evs, e); return nil }); err != nil {
 		return err
 	}
-	for _, n := range nodes { // 소수 둘째 자리까지면 충분
+	for _, n := range append(nodes[:len(nodes):len(nodes)], old...) { // 소수 둘째 자리까지면 충분
 		for _, v := range n.V {
 			for _, p := range v {
 				if p != nil {
@@ -362,7 +388,7 @@ func (s *Server) seriesJSON(q *req) error {
 		}
 	}
 	q.w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(q.w).Encode(m{"gap": max(gapSeconds(q.cluster), 2*r.bucket(240)), "t": ts, "nodes": nodes, "events": evs})
+	return json.NewEncoder(q.w).Encode(m{"gap": max(gapSeconds(q.cluster), 2*r.bucket(240)), "t": ts, "nodes": nodes, "past": old, "events": evs})
 }
 
 // ── 세션 / statement ────────────────────────────────────────
@@ -380,7 +406,23 @@ func pick(opts [][2]string, v string) string {
 }
 
 func (s *Server) sessions(q *req) error {
-	all, at, ok, err := s.loadSessions(q, q.node.ID)
+	mo, err := s.moment(q)
+	if err != nil {
+		return err
+	}
+	var when *time.Time
+	if mo != nil {
+		when = &mo.At
+	}
+	all, at, ok, err := s.loadSessions(q, q.node.ID, when)
+	if err != nil {
+		return err
+	}
+	kill, err := s.canKill(q, q.node.ID)
+	if err != nil {
+		return err
+	}
+	acts, err := s.recentActions(q)
 	if err != nil {
 		return err
 	}
@@ -422,7 +464,7 @@ func (s *Server) sessions(q *req) error {
 		}
 		return a.Dur > b.Dur
 	})
-	return s.render(q, 200, "sessions", "세션", m{"Rows": rows[:min(len(rows), 500)], "All": len(rows), "At": at, "OK": ok, "Cnt": cnt, "Filters": sessionFilters, "Filter": f, "Sorts": sessionSorts, "Sort": so})
+	return s.render(q, 200, "sessions", "세션", m{"Moment": mo, "Kill": kill && mo == nil, "Acts": acts, "Rows": rows[:min(len(rows), 500)], "All": len(rows), "At": at, "OK": ok, "Cnt": cnt, "Filters": sessionFilters, "Filter": f, "Sorts": sessionSorts, "Sort": so})
 }
 
 type stmtRow struct {
@@ -430,9 +472,13 @@ type stmtRow struct {
 	Calls                       int64
 	Total, Mean, Max, Rows, Hit float64
 	Share                       float64
+	Was, Ratio                  float64 // 비교한 기간의 평균, 몇 배가 됐는지
+	WasCalls                    int64
+	New, Few                    bool // 비교한 기간에 없음 / 호출이 적어 비교가 부정확
 }
 
 var stmtSorts = [][2]string{{"total", "총 시간"}, {"mean", "평균"}, {"calls", "호출 수"}, {"rows", "행 수"}, {"hit", "캐시 적중 낮은 순"}}
+var slowerSort = [2]string{"slower", "많이 느려진 순"}
 
 // 저장된 값은 누적값이므로 직전 수집과의 차이를 더한다. 값이 줄었으면 통계가 초기화된 것 → 그 값 자체가 증가분
 const stmtDelta = `WITH x AS (
@@ -478,16 +524,31 @@ func (s *Server) stmtRows(q *req, db int, r ranged, order string, limit int, qid
 }
 
 func (s *Server) statements(q *req) error {
-	r, so := q.rng("1h"), pick(stmtSorts, q.r.URL.Query().Get("sort"))
-	rows, err := s.stmtRows(q, q.node.ID, r, so, 50, "")
+	r, sorts := q.rng("1h"), stmtSorts
+	past, cmp := r.past(q.r.URL.Query().Get("cmp"))
+	if cmp {
+		sorts = append(sorts[:len(sorts):len(sorts)], slowerSort)
+	}
+	so, limit := pick(sorts, q.r.URL.Query().Get("sort")), 50
+	order := so
+	if cmp && so == slowerSort[0] {
+		order, limit = "total", 100000
+	}
+	rows, err := s.stmtRows(q, q.node.ID, r, order, limit, "")
 	if err != nil {
 		return err
+	}
+	var note string
+	if cmp {
+		if rows, note, err = s.compareStmts(q, rows, past, so == slowerSort[0], 50); err != nil {
+			return err
+		}
 	}
 	p, err := s.picker(q.ctx, q, r)
 	if err != nil {
 		return err
 	}
-	return s.render(q, 200, "statements", "statement", m{"Rows": rows, "Range": p, "Sorts": stmtSorts, "Sort": so})
+	return s.render(q, 200, "statements", "statement", m{"Rows": rows, "Range": p, "Sorts": sorts, "Sort": so, "Cmp": cmp, "CmpNote": note})
 }
 
 func (s *Server) statement(q *req) error {
@@ -627,7 +688,7 @@ func (s *Server) viewPage(q *req) error {
 
 // ── 알림 / 설정 ─────────────────────────────────────────────
 
-var metricNames = map[string]string{"cpu_usage_pct": "CPU 사용률 (%)", "mem_usage_pct": "메모리 사용률 (%)", "swap_usage_pct": "Swap 사용률 (%)", "lock_count": "잠금 대기 세션",
+var metricNames = map[string]string{"db_down_sec": "DB 접속 실패 (초)", "cpu_usage_pct": "CPU 사용률 (%)", "mem_usage_pct": "메모리 사용률 (%)", "swap_usage_pct": "Swap 사용률 (%)", "lock_count": "잠금 대기 세션",
 	"idle_in_tx_sessions": "Idle in transaction 세션", "long_sessions": "5분 넘게 실행 중인 세션", "dead_ratio_pct": "테이블 dead 비율 (%)", "replication_lag_sec": "복제 지연 (초)", "repl_slot_retained_mb": "슬롯이 붙잡은 WAL (MB)"}
 
 func (s *Server) alerts(q *req) error {

@@ -162,7 +162,7 @@ func (r ranged) FileKey() string {
 // 기간만 남긴 주소 뒷부분. 다른 화면으로 옮겨도 보던 기간이 이어지게
 func keepRange(v url.Values) url.Values {
 	n := url.Values{}
-	for _, k := range []string{"range", "from", "to", "step"} {
+	for _, k := range []string{"range", "from", "to", "step", "cmp"} {
 		if x := v.Get(k); x != "" {
 			n.Set(k, x)
 		}
@@ -203,6 +203,8 @@ type picker struct {
 func (s *Server) picker(ctx context.Context, q *req, r ranged) (*picker, error) {
 	now, v := time.Now(), q.r.URL.Query()
 	v.Del("csv")
+	v.Del("at")
+	v.Del("span")
 	p := &picker{ranged: r, Query: v, Ranges: ranges, Steps: steps}
 	p.Prev = withRange(v, r.From.Add(-r.D), r.From, false)
 	if !r.Live {

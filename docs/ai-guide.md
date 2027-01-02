@@ -10,7 +10,7 @@
 ## 1. 답하는 규칙
 
 1. 이 문서에 없는 명령, 키, 설정을 만들어 내지 않는다. 없으면 "이 문서에는 없다" 고 말한다.
-2. pgmonhub 는 **터미널 화면과 웹 화면**이 있다. 웹 화면은 수집된 값을 보여 주고, 세션 종료 같은 조작은 터미널에만 있다. Grafana 는 쓰지 않는다. 전용 agent 는 아직 없다 (계획만 있음).
+2. pgmonhub 는 **터미널 화면과 웹 화면**이 있다. 웹 화면은 수집된 값을 보여 주고, 세션 종료는 관리자가 DB 마다 켰을 때만 웹에서 된다 (기본 꺼짐). Grafana 는 쓰지 않는다. 전용 agent 는 아직 없다 (계획만 있음).
 3. 이름이 비슷한 다른 도구(pg_monitor 역할, pgwatch 등)와 섞지 않는다.
 4. 운영 DB 에는 조회를 먼저 제시한다. 세션 종료(`k`), 통계 초기화(`r`), 수동 VACUUM(`m`) 은 DB 에 영향을 주는 키라고 알려 준다.
 5. 대상 DB 계정은 superuser 가 아니라 `pg_monitor` 를 준 전용 계정을 권한다.
@@ -20,7 +20,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 이 문서의 버전 | pgmonhub 1.5.0 |
+| 이 문서의 버전 | pgmonhub 1.6.0 |
 | 무엇 | `bash` 와 `psql` 로 동작하는 PostgreSQL 터미널 모니터링. 화면 + 수집 데몬 + 알림 |
 | 대상 DB | PostgreSQL 13 ~ 19. 서버에 설치할 것 없음 |
 | 저장소 DB | PostgreSQL 11 이상. DB 이름은 `pgmon` 고정 |
@@ -74,7 +74,7 @@
 | `bash pgmonhub_ctl.sh server-status` | 상태 |
 | `bash pgmonhub_ctl.sh server-reset-admin [관리자]` | 관리자 비밀번호를 잊었을 때 |
 
-웹 역할은 관리자(전체), 운영자(배정된 클러스터에서 임계값 / 수집 주기 / 알림 해소), 조회(보기만). 유저는 클러스터 단위로 배정한다. 5번 틀리면 10분 잠긴다. 인증서를 바꾸려면 `conf/certs/web.crt` 와 `web.key` 를 덮어쓴다 (재시작 불필요). 설정은 `conf/server.conf`, 로그는 `conf/server.log`.
+웹 역할은 관리자(전체), 운영자(배정된 클러스터에서 임계값 / 수집 주기 / 알림 해소 / 허용된 DB 의 세션 종료), 조회(보기만). 유저는 클러스터 단위로 배정한다. 5번 틀리면 10분 잠긴다. 인증서를 바꾸려면 `conf/certs/web.crt` 와 `web.key` 를 덮어쓴다 (재시작 불필요). 설정은 `conf/server.conf`, 로그는 `conf/server.log`.
 
 ## 4. 설치와 준비
 
@@ -112,7 +112,7 @@ pg_hba.conf 에 모니터링 서버 주소를 허용하고 reload. `pg_read_serv
 | `NOTIFY_WEBHOOK_URL` | `{"text": "..."}` 를 POST (Slack / Teams 형식) |
 | `NOTIFY_TIMEOUT` | 초 |
 
-기본 임계값 (WARN / CRIT): `cpu_usage_pct` 70/90, `mem_usage_pct` 75/90, `swap_usage_pct` 50/80, `lock_count` 5/20, `idle_in_tx_sessions` 5/15, `long_sessions` 3/10, `dead_ratio_pct` 20/50, `replication_lag_sec` 30/120, `repl_slot_retained_mb` 1024/10240.
+기본 임계값 (WARN / CRIT): `cpu_usage_pct` 70/90, `mem_usage_pct` 75/90, `swap_usage_pct` 50/80, `lock_count` 5/20, `idle_in_tx_sessions` 5/15, `long_sessions` 3/10, `dead_ratio_pct` 20/50, `replication_lag_sec` 30/120, `repl_slot_retained_mb` 1024/10240, `db_down_sec` 30/30 (DB 접속이 안 된 시간, 초).
 
 ## 6. 버전 올리기
 

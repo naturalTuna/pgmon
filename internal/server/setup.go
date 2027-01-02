@@ -21,7 +21,7 @@ type SetupOptions struct {
 	Admin, AdminPass, Listen                                   string
 }
 
-const needSchema = 2 // sql/migrations/002_web_server.sql
+const needSchema = 3 // sql/migrations/002_web_server.sql
 
 // Setup: 저장소 계정 비밀번호, 설정 파일, HTTPS 인증서, 최초 관리자. 여러 번 실행해도 됨 (있는 인증서와 관리자는 그대로)
 func Setup(ctx context.Context, o SetupOptions) error {
