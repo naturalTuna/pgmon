@@ -35,7 +35,7 @@ type col struct {
 	Kind kind
 }
 
-// view 는 표 화면 하나. SQL 인자: $1 db_id, $2 시작 시각, $3 묶는 간격(초)
+// view 는 표 화면 하나. SQL 인자: $1 db_id, $2 시작 시각, $3 묶는 간격(초), 기간이 있으면 $4 끝 시각
 type view struct {
 	Key, Title, Note, Empty string
 	Cols                    []col
@@ -52,7 +52,7 @@ func latest(table, metric string) string {
 	AND $2::timestamptz IS NOT NULL AND $3::bigint > 0`, table, metric)
 }
 
-const inRange = `x.db_id = $1 AND x.collected_at >= $2`
+const inRange = `x.db_id = $1 AND x.collected_at >= $2 AND x.collected_at < $4`
 const bucketT = `to_timestamp(floor(extract(epoch FROM x.collected_at) / $3) * $3)`
 
 // 메뉴 순서는 CLI 와 같음 (docs 의 화면 표)
@@ -110,11 +110,11 @@ var views = []view{
 			(array_agg(n_live_tup ORDER BY collected_at))[1] AS fr, (array_agg(n_live_tup ORDER BY collected_at DESC))[1] AS lr
 			FROM pgmon.snap_table x WHERE ` + inRange + ` AND $3::bigint > 0 GROUP BY 1) g ORDER BY l - f DESC NULLS LAST LIMIT 30`},
 	{Key: "r-statement", Title: "statement", Ranged: true, Note: "평균 실행 시간이 긴 순서, 상위 20개", Cols: []col{{"평균", kMs}, {"최대", kMs}, {"누적 호출", kNum}, {"캐시 적중", kHit}, {"쿼리", kQuery}},
-		SQL: `SELECT avg(mean_exec_ms)::float8, max(max_exec_ms)::float8, max(calls), avg(blk_hit_pct)::float8, (array_agg(query ORDER BY collected_at DESC))[1]
+		SQL: `SELECT avg(mean_exec_ms)::float8, max(max_exec_ms)::float8, max(calls), avg(blk_hit_pct)::float8, max(query)
 			FROM pgmon.snap_statement x WHERE ` + inRange + ` AND $3::bigint > 0 GROUP BY queryid ORDER BY 1 DESC NULLS LAST LIMIT 20`},
 	{Key: "r-alert", Title: "알림", Ranged: true, Cols: []col{{"시각", kTime}, {"주의", kNum}, {"심각", kNum}},
 		SQL: `SELECT to_timestamp(floor(extract(epoch FROM fired_at) / $3) * $3), count(*) FILTER (WHERE severity = 'WARN'), count(*) FILTER (WHERE severity = 'CRIT')
-			FROM pgmon.alert_history WHERE db_id = $1 AND fired_at >= $2 GROUP BY 1 ORDER BY 1 DESC`},
+			FROM pgmon.alert_history WHERE db_id = $1 AND fired_at >= $2 AND fired_at < $4 GROUP BY 1 ORDER BY 1 DESC`},
 }
 
 func findView(key string) *view {
@@ -132,7 +132,11 @@ type table struct {
 }
 
 func (s *Server) runView(ctx context.Context, v *view, db int, r ranged) (*table, error) {
-	rows, err := s.db.Query(ctx, v.SQL, db, time.Now().Add(-r.D), int64(r.bucket(60)))
+	args := []any{db, r.From, int64(r.bucket(60))}
+	if v.Ranged {
+		args = append(args, r.To)
+	}
+	rows, err := s.db.Query(ctx, v.SQL, args...)
 	if err != nil {
 		return nil, fmt.Errorf("view %s: %w", v.Key, err)
 	}

@@ -200,43 +200,6 @@ func (s *Server) cluster(ctx context.Context, u *User, id int) (*Cluster, bool, 
 	return cs[0], role == "operator", err
 }
 
-type ranged struct {
-	Key, Label string
-	D          time.Duration
-}
-
-var ranges = []ranged{{"1h", "1시간", time.Hour}, {"6h", "6시간", 6 * time.Hour}, {"24h", "24시간", 24 * time.Hour}, {"7d", "7일", 7 * 24 * time.Hour}, {"30d", "30일", 30 * 24 * time.Hour}}
-
-func (q *req) rng(def string, maxKeys int) ranged {
-	v := q.r.URL.Query().Get("range")
-	d := ranges[0]
-	for i, r := range ranges {
-		if i >= maxKeys {
-			break
-		}
-		if r.Key == def {
-			d = r
-		}
-	}
-	for i, r := range ranges {
-		if i < maxKeys && r.Key == v {
-			d = r
-		}
-	}
-	return d
-}
-
-// 그래프 한 줄에 점이 너무 많지 않게 묶는 간격(초)
-func (r ranged) bucket(points int) int {
-	sec := int(r.D.Seconds()) / points
-	for _, b := range []int{30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 86400} {
-		if b >= sec {
-			return b
-		}
-	}
-	return 86400
-}
-
 type seriesNode struct {
 	ID   int                   `json:"id"`
 	Name string                `json:"name"`
@@ -246,8 +209,7 @@ type seriesNode struct {
 // series 는 클러스터의 노드별 시계열. 값이 없는 구간은 null (선이 끊겨 보이게)
 func (s *Server) series(ctx context.Context, c *Cluster, r ranged) (ts []int64, nodes []*seriesNode, err error) {
 	b := int64(r.bucket(240))
-	end := time.Now().Unix()/b*b + b
-	start := end - int64(r.D.Seconds())/b*b
+	start, end := r.From.Unix()/b*b, (r.To.Unix()+b-1)/b*b
 	for t := start; t < end; t += b {
 		ts = append(ts, t)
 	}
@@ -266,7 +228,7 @@ func (s *Server) series(ctx context.Context, c *Cluster, r ranged) (ts []int64, 
 		ids = append(ids, int32(n.ID))
 	}
 	add := func(sql string, keys ...string) error {
-		rows, err := s.db.Query(ctx, sql, ids, time.Unix(start, 0), b)
+		rows, err := s.db.Query(ctx, sql, ids, time.Unix(start, 0), b, time.Unix(end, 0))
 		if err != nil {
 			return err
 		}
@@ -294,11 +256,11 @@ func (s *Server) series(ctx context.Context, c *Cluster, r ranged) (ts []int64, 
 	err = add(`SELECT db_id, floor(extract(epoch FROM collected_at) / $3)::bigint * $3, avg(nullif(cpu_usage_pct, 0) )::float8,
 		avg(nullif(mem_usage_pct, 0))::float8, avg(active_sessions)::float8, avg(total_sessions)::float8, max(lock_count)::float8,
 		avg(wal_size_bytes)::float8, avg(disk_read_kbs)::float8, avg(disk_write_kbs)::float8
-		FROM pgmon.snap_server_info WHERE db_id = ANY($1) AND collected_at >= $2 AND pg_version <> '' GROUP BY 1, 2`,
+		FROM pgmon.snap_server_info WHERE db_id = ANY($1) AND collected_at >= $2 AND collected_at < $4 AND pg_version <> '' GROUP BY 1, 2`,
 		"cpu", "mem", "active", "total", "lock", "wal", "dr", "dw")
 	if err == nil {
 		err = add(`SELECT db_id, floor(extract(epoch FROM collected_at) / $3)::bigint * $3, max(replay_lag_sec)::float8
-			FROM pgmon.snap_replication WHERE db_id = ANY($1) AND collected_at >= $2 AND node_role = 'standby' GROUP BY 1, 2`, "lag")
+			FROM pgmon.snap_replication WHERE db_id = ANY($1) AND collected_at >= $2 AND collected_at < $4 AND node_role = 'standby' GROUP BY 1, 2`, "lag")
 	}
 	return
 }

@@ -177,6 +177,9 @@ func (s *Server) handler() http.Handler {
 func (s *Server) renderError(q *req, err error) {
 	var he *httpError
 	if !errors.As(err, &he) {
+		if q.r.Context().Err() != nil { // 다 그리기 전에 다른 화면으로 옮긴 것. 오류가 아님
+			return
+		}
 		s.log.Error("request failed", "path", q.r.URL.Path, "err", err)
 		he = &httpError{500, "저장소 DB 를 조회하지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 서버 로그를 확인하세요."}
 	}
@@ -200,6 +203,11 @@ func (s *Server) render(q *req, code int, page, title string, data map[string]an
 	}
 	data["User"], data["Cluster"], data["Node"], data["Operate"] = q.user, q.cluster, q.node, q.operate
 	data["Page"], data["Title"], data["Path"], data["Query"] = page, title, q.r.URL.Path, q.r.URL.Query()
+	_, off := time.Now().Zone()
+	data["TZ"], data["Keep"] = off, ""
+	if k := keepRange(q.r.URL.Query()); len(k) > 0 {
+		data["Keep"] = template.URL("?" + k.Encode())
+	}
 	if q.user != nil && q.user.Admin && s.cert != nil {
 		data["CertNotice"] = s.cert.notice()
 	}
