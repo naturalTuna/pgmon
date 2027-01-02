@@ -87,6 +87,12 @@ cmd_upgrade() {
     # ── 2. 수집 중지 ─────────────────────────────────────────
     (( ${#run[@]} )) && { _up_collectors "$from" stop "${run[@]}" || _up_die "수집기를 멈추지 못했습니다. 설정과 저장소는 바뀌지 않았습니다"; }
 
+    # 1.2.0 까지의 수집기는 중지한 뒤에도 자식(sleep 최대 5초, psql 최대 30초)이 중복 실행 방지 잠금을 쥐고 있을 수 있음
+    #   → 풀릴 때까지 기다림. 안 기다리면 다시 시작한 수집기가 "이미 실행 중" 으로 알고 바로 꺼짐
+    for nick in "${run[@]}"; do
+        flock -w 40 "$from/conf/run/collector_${nick}.lock" true || echo "⚠ ${nick}: 옛 수집기의 잠금이 풀리지 않았습니다" >&2
+    done
+
     # ── 3. 설정 ──────────────────────────────────────────────
     local newconf="${PGMONHUB_HOME}/conf/pgmonhub.conf" added="" f b
     if $move; then

@@ -73,6 +73,10 @@ fp(){ local t c out=""
 running(){ [[ -f "$1/conf/run/collector_db1.pid" ]] && kill -0 "$(cat "$1/conf/run/collector_db1.pid")" 2>/dev/null; }
 grows(){ local a; a=$(sq pgmon "select now()"); for _ in $(seq 25); do sleep 1; [[ "$(sq pgmon "select count(*)>0 from pgmon.snap_server_info where collected_at > '$a'")" == t ]] && return 0; done; return 1; }
 
+# 수집기의 5초 대기가 막 시작된 순간까지 기다림
+at_sleep(){ local p s0 s1; p=$(cat "$1/conf/run/collector_db1.pid"); s0=$(pgrep -P "$p" -fx "sleep 5")
+    for _ in $(seq 200); do s1=$(pgrep -P "$p" -fx "sleep 5"); [[ -n "$s1" && "$s1" != "$s0" ]] && return 0; sleep 0.05; done; }
+
 cleanup; sq postgres "create database tgt" >/dev/null; sq postgres "create role mon login superuser password 'monpw'" >/dev/null
 OLD="$W/pgmon"; NEW="$W/pgmonhub"
 install_old "$OLD"
@@ -87,6 +91,7 @@ running "$OLD" && [[ ! -e "$NEW/conf/pgmonhub.conf" ]] && ok "아무것도 안 �
 echo n | PGMONHUB_SUPER_PASS="$SUPW" bash "$NEW/pgmonhub_ctl.sh" upgrade --from "$OLD" >"$W/o" 2>&1
 running "$OLD" && [[ ! -e "$NEW/conf/pgmonhub.conf" ]] && ok "확인에서 n 이면 취소" || bad "취소했는데 바뀜"
 printf 'create table pgmon.half_done(a int);\nselect 1/0;\n' > "$NEW/sql/migrations/999_broken.sql"
+at_sleep "$OLD"
 PGMONHUB_SUPER_PASS="$SUPW" bash "$NEW/pgmonhub_ctl.sh" upgrade --from "$OLD" -y >"$W/o" 2>&1; chk "변경 SQL 이 실패하면 실패로 끝남" "$?" 1
 chk "실패한 변경은 통째로 취소" "$(sq pgmon "select to_regclass('pgmon.half_done') is null and not exists (select 1 from pgmon.schema_version where version=999)")" t
 [[ ! -e "$NEW/conf/pgmonhub.conf" && ! -e "$NEW/conf/notify.conf" && -f "$OLD/conf/pgmon.conf" ]] && ok "설정 되돌림" || bad "설정이 남음: $(ls "$NEW/conf")"
@@ -134,8 +139,7 @@ bash "$IN/pgmon_check.sh" --wait 8 > "$W/o" 2>&1; grep -q "PASS.*C1 스키마 �
 #   5초 대기가 막 시작됐을 때 중지해야 재현됨 (중지는 4초 기다린 뒤 강제 종료) → 그 순간에 맞춰 restart
 n=0
 for i in 1 2 3; do
-    p=$(cat "$IN/conf/run/collector_db1.pid"); s0=$(pgrep -P "$p" -fx "sleep 5")
-    for _ in $(seq 200); do s1=$(pgrep -P "$p" -fx "sleep 5"); [[ -n "$s1" && "$s1" != "$s0" ]] && break; sleep 0.05; done
+    at_sleep "$IN"
     bash "$IN/pgmonhub_ctl.sh" restart all >/dev/null; sleep 2; running "$IN" && n=$((n+1))
     bash "$IN/pgmonhub_ctl.sh" start all >/dev/null; sleep 2
 done
