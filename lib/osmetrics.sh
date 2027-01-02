@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/osmetrics.sh  – 대상 DB 서버의 OS 지표 수집
 # =============================================================
-#  pgmon 이 돌고 있는 서버가 아니라 "대상 DB 서버" 의 CPU / MEM / SWAP /
+#  pgmonhub 가 돌고 있는 서버가 아니라 "대상 DB 서버" 의 CPU / MEM / SWAP /
 #  Disk I/O / 호스트명을 가져온다.
 #
 #  수집 순서
 #    1) DB 접속으로 pg_read_file('/proc/...') 읽기
 #       - 모니터링 role 에 pg_read_server_files 권한 필요 (superuser 는 불필요)
 #    2) 1)이 안 되면 SSH 로 대상 서버에서 cat /proc/...
-#       - pgmon 서버 → 대상 서버 SSH 키 교환 필요 (BatchMode, 패스워드 입력 안 함)
+#       - pgmonhub 서버 → 대상 서버 SSH 키 교환 필요 (BatchMode, 패스워드 입력 안 함)
 #       - 유저/포트: TARGET_n_SSH_USER / TARGET_n_SSH_PORT (기본: 현재 유저 / 22)
 #    3) 둘 다 실패하면 지표 0, OS_SRC="none"
 #

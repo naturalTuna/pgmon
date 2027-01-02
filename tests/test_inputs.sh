@@ -1,9 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # shellcheck disable=SC2034,SC2088  # 설치 lib 가 읽는 입력 변수를 테스트에서 채움 / 안내 문구의 ~
-# pgmon 입력값 처리 테스트 — lib/*.sh 의 SQL 을 그대로 꺼내 실제 PG 에 실행
-#   사용: PGHOST=... PGPORT=... PGUSER=<superuser> bash tests/test_pgmon_inputs.sh
+# pgmonhub 입력값 처리 테스트 — lib/*.sh 의 SQL 을 그대로 꺼내 실제 PG 에 실행
+#   사용: PGHOST=... PGPORT=... PGUSER=<superuser> bash tests/test_inputs.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 W=$(mktemp -d); trap 'rm -rf "$W"; psql -Xq -c "DROP ROLE IF EXISTS pgmon_t; DROP TABLE IF EXISTS pgmon_victim, \"Mixed Case\"" 2>/dev/null' EXIT
@@ -54,7 +54,7 @@ class H(http.server.BaseHTTPRequestHandler):
 s = http.server.HTTPServer(("127.0.0.1", 0), H); open(pf, "w").write(str(s.server_address[1])); s.handle_request()
 PY
 sleep 1
-PGMON_HOME="$W"; mkdir -p "$W/conf"
+PGMONHUB_HOME="$W"; mkdir -p "$W/conf"
 ( source "$HERE/lib/notify.sh"; NOTIFY_CHANNELS="webhook"; NOTIFY_WEBHOOK_URL="http://127.0.0.1:$(cat "$W/port")/"
   notify_alert FIRED db1 CRIT "lock_wait" 12 10 $'line1\nline2\t"quoted" \\ back\x01ctl' )
 sleep 1

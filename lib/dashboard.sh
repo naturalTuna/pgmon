@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/dashboard.sh  – 대시보드 화면
 # =============================================================
@@ -13,11 +13,11 @@ _collect_db() {
     local idx=$1
 
     local host port dbname user pass
-    host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-    port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")"
-    dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
-    user="$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")"
-    pass="$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")"
+    host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+    port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")"
+    dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
+    user="$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")"
+    pass="$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")"
 
     _psql() {
         PGPASSWORD="$pass" psql -h "$host" -p "$port" \
@@ -121,7 +121,7 @@ ORDER BY fired_at DESC LIMIT 5" 2>/dev/null || echo "")
 # ── 대시보드 렌더링 ───────────────────────────────────────────
 dashboard_render() {
     local idx=$1
-    local TARGET_NICKNAME="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
+    local TARGET_NICKNAME="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
     local nick_display="[${TARGET_NICKNAME}]"
 
     # 데이터 수집
@@ -130,7 +130,7 @@ dashboard_render() {
     _collect_db "$idx"
 
     # 화면 그리기
-    ui_header "pgmon — Dashboard  ${nick_display}" \
+    ui_header "pgmonhub — Dashboard  ${nick_display}" \
         "$(date '+%Y-%m-%d %H:%M:%S')  |  자동갱신 ${DASH_INTERVAL:-30}초  |  [r] 즉시갱신  [q] 뒤로"
 
     # ── 1. Server Info ────────────────────────────────────────
@@ -177,7 +177,7 @@ dashboard_render() {
         ssh) ui_section "Host Resources  (DB 서버 · SSH)" ;;
         *)   ui_section "Host Resources  (수집 불가)"
              printf "  ${C_BYELLOW}⚠ DB 서버 OS 지표를 가져오지 못했습니다.${C_RESET}\n"
-             printf "  ${C_DIM}  모니터링 role 에 pg_read_server_files 를 부여하거나, pgmon 서버 → DB 서버 SSH 키를 교환하세요.${C_RESET}\n" ;;
+             printf "  ${C_DIM}  모니터링 role 에 pg_read_server_files 를 부여하거나, pgmonhub 서버 → DB 서버 SSH 키를 교환하세요.${C_RESET}\n" ;;
     esac
 
     local cpu_color=$C_BGREEN
@@ -233,11 +233,11 @@ dashboard_render() {
         "Blocked sessions:" "${LOCK_COUNT:-0}"
 
     if [[ "${LOCK_COUNT:-0}" -gt 0 ]]; then
-        PGPASSWORD="$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")" psql \
-            -h "$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")" \
-            -p "$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")" \
-            -U "$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")" \
-            -d "$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")" \
+        PGPASSWORD="$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")" psql \
+            -h "$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")" \
+            -p "$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")" \
+            -U "$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")" \
+            -d "$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")" \
             -Atc "
 SELECT '  blocking ' || blocking.pid || '(' || blocking.usename || ') → ' ||
        'blocked '  || blocked.pid  || '(' || blocked.usename  || ')  ' ||

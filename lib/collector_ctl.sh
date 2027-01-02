@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/collector_ctl.sh – collector 프로세스 관리 (root / systemd 불필요)
 # =============================================================
@@ -9,17 +9,17 @@
 #    collector_<닉네임>.want   "계속 돌아야 함" 표시 — watchdog 이 이 표시가 있는데
 #                              죽어 있으면 다시 띄운다. stop 하면 지워진다.
 #    collector_<닉네임>.lock   collect.sh 가 flock 으로 잡음 → 같은 DB 중복 실행 방지
-#  collector 는 setsid 로 터미널과 분리해서 띄우므로 pgmon 화면 / SSH 세션을
+#  collector 는 setsid 로 터미널과 분리해서 띄우므로 pgmonhub 화면 / SSH 세션을
 #  종료해도 계속 수집한다.
 # =============================================================
 
-CC_RUN_DIR="${PGMON_HOME}/conf/run"
+CC_RUN_DIR="${PGMONHUB_HOME}/conf/run"
 CC_LOG_MAX_BYTES=$(( 10 * 1024 * 1024 ))   # collector 로그 10MB 넘으면 .1 로 회전
 
 _cc_nick()    { local k="TARGET_${1}_NICKNAME"; echo "${!k}"; }
 _cc_pidfile() { echo "${CC_RUN_DIR}/collector_${1}.pid"; }
 _cc_want()    { echo "${CC_RUN_DIR}/collector_${1}.want"; }
-_cc_log()     { echo "${PGMON_HOME}/conf/collector_${1}.log"; }
+_cc_log()     { echo "${PGMONHUB_HOME}/conf/collector_${1}.log"; }
 
 # 닉네임 → idx (없으면 빈 값)
 cc_idx_of() {
@@ -52,7 +52,7 @@ cc_start() {
     mkdir -p "$CC_RUN_DIR"
     touch "$(_cc_want "$nick")"
     cc_is_running "$nick" && return 0
-    setsid nohup bash "${PGMON_HOME}/collector/collect.sh" "$idx" \
+    setsid nohup bash "${PGMONHUB_HOME}/collector/collect.sh" "$idx" \
         >> "$(_cc_log "$nick")" 2>&1 < /dev/null &
     echo $! > "$(_cc_pidfile "$nick")"
     sleep 0.3

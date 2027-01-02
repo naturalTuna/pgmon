@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/statement.sh  – pg_stat_statements 화면
 # =============================================================
@@ -8,12 +8,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
 
 statement_run() {
     local idx=$1
-    local nick="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
-    local host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-    local port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")"
-    local dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
-    local user="$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")"
-    local pass="$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")"
+    local nick="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
+    local host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+    local port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")"
+    local dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
+    local user="$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")"
+    local pass="$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")"
 
     _psql() {
         PGPASSWORD="$pass" psql -h "$host" -p "$port" \
@@ -24,7 +24,7 @@ statement_run() {
     local pss_ok
     pss_ok=$(_psql "SELECT COUNT(*) FROM pg_extension WHERE extname='pg_stat_statements'")
     if [[ "${pss_ok:-0}" == "0" ]]; then
-        ui_header "pgmon — Statements  [${nick}]" ""
+        ui_header "pgmonhub — Statements  [${nick}]" ""
         printf "\n  ${C_BYELLOW}⚠ pg_stat_statements 가 없습니다. 설치 시도 중...${C_RESET}\n"
         if PGPASSWORD="$pass" psql -h "$host" -p "$port" \
                 -U "$user" -d "$dbname" \
@@ -54,8 +54,8 @@ statement_run() {
     local limit=20
 
     while true; do
-        ui_header "pgmon — Statements  [${nick}]" \
-            "[s] 정렬 (${sort})  [d] 상세  [t] 튜닝(pgtune)  [r] 통계 리셋  [q] 뒤로"
+        ui_header "pgmonhub — Statements  [${nick}]" \
+            "[s] 정렬 (${sort})  [d] 상세  [t] 튜닝(pgplanwise)  [r] 통계 리셋  [q] 뒤로"
 
         ui_section "Top SQL (pg_stat_statements)"
         printf "\n"
@@ -184,31 +184,34 @@ LIMIT 1"
     } | less -R 2>/dev/null || true
 }
 
-# ── pgtune 실행 위치 탐색 ────────────────────────────────────
-#  1) PGTUNE_CMD 환경변수
-#  2) pg_project 번들 구조 postgresql/tools/pg_tune  3) 나란히 둔 ../pgtune, ../pg_tune
-#  4) PATH 의 pgtune
-_pgtune_cmd() {
-    if [[ -n "${PGTUNE_CMD:-}" ]]; then echo "$PGTUNE_CMD"; return; fi
-    local c
-    for c in "${PGMON_HOME}/../../tools/pg_tune/pgtune.py" \
-             "${PGMON_HOME}/../pgtune/pgtune.py" \
-             "${PGMON_HOME}/../pg_tune/pgtune.py"; do
-        if [[ -f "$c" ]]; then echo "python3 $(cd "$(dirname "$c")" && pwd)/pgtune.py"; return; fi
+# ── pgplanwise 실행 위치 탐색 (옛 이름 pgtune 도 계속 찾음) ───
+#  1) PGPLANWISE_CMD, PGTUNE_CMD 환경변수
+#  2) pgplanwise.py : pg_project 번들 tools/pgplanwise, tools/pg_tune → 나란히 둔 ../pgplanwise, ../pgtune, ../pg_tune
+#  3) 같은 위치의 옛 이름 pgtune.py   4) PATH 의 pgplanwise, pgtune
+_planwise_cmd() {
+    if [[ -n "${PGPLANWISE_CMD:-${PGTUNE_CMD:-}}" ]]; then echo "${PGPLANWISE_CMD:-$PGTUNE_CMD}"; return; fi
+    local f d c
+    for f in pgplanwise.py pgtune.py; do
+        for d in ../../tools/pgplanwise ../../tools/pg_tune ../pgplanwise ../pgtune ../pg_tune; do
+            c="${PGMONHUB_HOME}/${d}"
+            if [[ -f "$c/$f" ]]; then echo "python3 $(cd "$c" && pwd)/$f"; return; fi
+        done
     done
-    if command -v pgtune &>/dev/null; then echo "pgtune"; return; fi
+    for c in pgplanwise pgtune; do
+        if command -v "$c" &>/dev/null; then echo "$c"; return; fi
+    done
     echo ""
 }
 
-# ── 튜닝: pg_stat_statements 쿼리 → pgtune tune ──────────────
+# ── 튜닝: pg_stat_statements 쿼리 → pgplanwise tune ──────────────
 _stmt_tune() {
     local qid=$1
     local cmd_pt
-    cmd_pt=$(_pgtune_cmd)
+    cmd_pt=$(_planwise_cmd)
     if [[ -z "$cmd_pt" ]]; then
-        printf "\n  ${C_BYELLOW}⚠ pgtune 을 찾을 수 없습니다.${C_RESET}\n"
-        printf "  ${C_DIM}  pg_project 번들에는 postgresql/tools/pg_tune 에 포함됩니다.${C_RESET}\n"
-        printf "  ${C_DIM}  단독 설치면 PGTUNE_CMD=\"python3 /경로/pgtune/pgtune.py\" 로 지정하세요.${C_RESET}\n"
+        printf "\n  ${C_BYELLOW}⚠ pgplanwise 를 찾을 수 없습니다.${C_RESET}\n"
+        printf "  ${C_DIM}  pg_project 번들에는 postgresql/tools/ 에 포함됩니다.${C_RESET}\n"
+        printf "  ${C_DIM}  단독 설치면 PGPLANWISE_CMD=\"python3 /경로/pgplanwise/pgplanwise.py\" 로 지정하세요.${C_RESET}\n"
         read -r -n1 -p "  아무 키나 누르세요" _; return
     fi
 
@@ -266,8 +269,10 @@ _stmt_tune() {
     read -r ans
     [[ "${ans,,}" == "y" ]] && analyze_opt="--analyze"
 
-    local logdir="${PGMON_HOME}/conf"
-    printf "\n  ${C_DIM}pgtune tune 실행 중... (로그: %s/pgtune_log/)${C_RESET}\n" "$logdir"
+    local logdir="${PGMONHUB_HOME}/conf"
+    local logname=pgplanwise_log          # 옛 이름으로 실행하면 그 프로그램이 pgtune_log 에 기록
+    case "${cmd_pt##*/}" in pgtune*) logname=pgtune_log ;; esac
+    printf "\n  ${C_DIM}%s tune 실행 중... (로그: %s/%s/)${C_RESET}\n" "${cmd_pt##*/}" "$logdir" "$logname"
     # shellcheck disable=SC2086
     ( cd "$logdir" && PGPASSWORD="$t_pass" $cmd_pt tune --dsn "$dsn" --sql "$sql" $analyze_opt 2>&1
       printf "\n[q] 닫기   ※ 실행계획 대안(pg_hint_plan) 실험은 superuser 계정에서만 동작합니다\n"

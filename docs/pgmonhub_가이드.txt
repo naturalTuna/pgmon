@@ -1,7 +1,7 @@
 ================================================================
-  pgmon 가이드 — PostgreSQL 텍스트 모니터링 툴 (설치 & 사용)
+  pgmonhub 가이드 — PostgreSQL 텍스트 모니터링 툴 (설치 & 사용)
 ================================================================
-최종 수정: 2027-01-02 (v1.2.0)
+최종 수정: 2027-01-02 (v1.3.0)
 같이 보기: docs/comparison.md (다른 도구와 비교), docs/ai-guide.md (생성형 AI 에 첨부하는 안내서)
 
 [목차]
@@ -25,7 +25,7 @@
      5-9. Report
      5-10. 복제 (Replication)
      5-11. Collector 상시 실행 / 알림
-     5-12. 설치 / 수집 점검 (pgmon_check.sh)
+     5-12. 설치 / 수집 점검 (pgmonhub_check.sh)
   6. 키 조작 요약
   7. 파일 구조
   8. 자주 발생하는 문제 (Troubleshooting)
@@ -36,7 +36,7 @@
 1. 개요 및 구조
 ================================================================
 
-pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다.
+pgmonhub 는 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다.
 별도의 웹 서버나 에이전트 없이 bash + psql 만으로 동작합니다.
 
 [ 동작 방식 ]
@@ -44,7 +44,7 @@ pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다
   ┌─────────────────────────────────────┐
   │         모니터링 서버                │
   │                                     │
-  │  pgmon.sh ──────────────────────┐   │
+  │  pgmonhub.sh ───────────────────┐   │
   │  (TUI 화면)                     │   │
   │                                 ▼   │
   │  collector/collect.sh  →  pgmon DB  │  ← 수집 데이터 저장
@@ -58,7 +58,7 @@ pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다
   │  (모니터링 대상)  │   │  (모니터링 대상)  │
   └──────────────────┘   └──────────────────┘
 
-- pgmon.sh       : 화면 렌더링 / 사용자 입력 처리
+- pgmonhub.sh    : 화면 렌더링 / 사용자 입력 처리
 - collect.sh     : 백그라운드에서 메트릭 수집 → pgmon DB 저장
 - pgmon DB       : 수집 데이터 저장소 (모니터링 서버 로컬에 설치)
 - 대상 DB        : 실제 모니터링할 PostgreSQL 서버들 (13 ~ 19)
@@ -66,13 +66,13 @@ pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다
 [ 데이터가 흐르는 방식 ]
 
   실시간 화면 (대시보드 / 세션 / Statement / Vacuum / Object / 복제)
-      pgmon.sh ──── psql ────▶ 대상 DB        저장소를 거치지 않고 지금 값을 직접 조회
+      pgmonhub.sh ──── psql ────▶ 대상 DB        저장소를 거치지 않고 지금 값을 직접 조회
   기록 (Report / Alert / 지연 추이)
       collector ─── psql ────▶ 대상 DB        DB 마다 1개 프로세스, 메트릭별 주기(15 ~ 300초)
           └──────── INSERT ──▶ pgmon DB       snap_* 테이블, 하루 단위 파티션, 보관기간(기본 15일) 뒤 삭제
           └──────── 임계값 초과 ─▶ alert_history + 알림(log / command / webhook)
   튜닝 (Statement 화면 t)
-      pgmon.sh ──── pgtune.py tune ───▶ 대상 DB
+      pgmonhub.sh ──── pgplanwise tune ──▶ 대상 DB
 
 - 대상 DB 서버에는 아무것도 설치하지 않음 (agent 없음). 접속 계정과 권한만 필요
 - 화면을 꺼도 collector 는 계속 수집. root 권한 불필요
@@ -86,7 +86,7 @@ pgmon은 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다
 2-1. 모니터링 서버 OS 패키지
 ----------------------------------------------------------------
 
-pgmon은 아래 명령이 설치되어 있어야 합니다.
+pgmonhub 는 아래 명령이 설치되어 있어야 합니다.
 
 [ 필수 ]
   - bash 4.0 이상
@@ -114,7 +114,7 @@ pgmon은 아래 명령이 설치되어 있어야 합니다.
 2-2. 모니터링 저장소 DB 준비 (pgmon DB)
 ----------------------------------------------------------------
 
-pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용합니다.
+pgmonhub 는 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용합니다.
 모니터링 서버 자체에 PostgreSQL을 설치하고 초기화합니다.
 
 ▶ PostgreSQL 설치 (모니터링 서버에 없는 경우)
@@ -125,7 +125,7 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
 
 ▶ pg_hba.conf — 로컬 접속 허용 확인
 
-  pgmon 스크립트는 127.0.0.1 (또는 localhost) 로 접속합니다.
+  pgmonhub 스크립트는 127.0.0.1 (또는 localhost) 로 접속합니다.
   pg_hba.conf 에 아래 항목이 있는지 확인하세요.
 
     # TYPE  DATABASE  USER     ADDRESS         METHOD
@@ -148,12 +148,12 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
     역할명           로그인   비밀번호                        용도
     ──────────────────────────────────────────────────────────────────
     pgmon_owner      불가     없음                            스키마/테이블 소유자
-    pgmon_writer     가능     최초 실행 때 입력한 저장소 비번  수집 데이터 쓰기 (pgmon.sh)
+    pgmon_writer     가능     최초 실행 때 입력한 저장소 비번  수집 데이터 쓰기 (pgmonhub.sh)
     pgmon_reader     불가     없음 (필요할 때 직접 활성화)      읽기 전용
 
   ※ 예전 버전은 세 역할 모두 "비밀번호 = 역할명" 이었습니다.
      레포가 공개되어 있어 누구나 아는 값이므로 아래 "9. 보안 주의사항 ②" 를 꼭 확인하세요.
-  ※ pgmon 최초 실행 시 "저장소 DB 유저"는 pgmon_writer, "저장소 DB 패스워드"는
+  ※ pgmonhub 최초 실행 시 "저장소 DB 유저"는 pgmon_writer, "저장소 DB 패스워드"는
      새로 정할 비밀번호를 입력하면 init.sql 이 그 값으로 pgmon_writer 를 만듭니다.
   ※ init.sql 을 psql -f 로 직접 실행하면 pgmon_writer 는 로그인 불가로 만들어지고 안내가 출력됩니다.
        ALTER ROLE pgmon_writer LOGIN PASSWORD '<비밀번호>';
@@ -181,7 +181,7 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
 
 ▶ 접속 계정 준비
 
-  pgmon이 대상 DB에 접속할 전용 모니터링 계정을 만드세요.
+  pgmonhub 가 대상 DB에 접속할 전용 모니터링 계정을 만드세요.
   pg_monitor 역할을 부여하면 대부분의 시스템 뷰를 조회할 수 있습니다.
 
     CREATE ROLE pgmon_monitor WITH LOGIN PASSWORD '<비밀번호>';
@@ -212,7 +212,7 @@ pgmon은 수집 데이터를 저장하기 위해 PostgreSQL DB를 하나 사용�
   이후 대상 DB에서:
     CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
-  ※ pgmon 최초 실행 시 extension 설치 자동 시도를 수행합니다.
+  ※ pgmonhub 최초 실행 시 extension 설치 자동 시도를 수행합니다.
      단, shared_preload_libraries 설정은 수동으로 해야 합니다.
 
 
@@ -243,7 +243,7 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 
 ▶ (선택) pg_buffercache / pgstattuple
 
-  pgmon은 대상 DB 등록 시 아래 extension도 자동으로 설치 시도합니다.
+  pgmonhub 는 대상 DB 등록 시 아래 extension도 자동으로 설치 시도합니다.
   설치 실패해도 해당 기능만 비활성화되고 나머지는 정상 동작합니다.
 
     pg_buffercache  : 버퍼 캐시 히트율 (Dashboard)
@@ -262,24 +262,24 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 
   pg_project 번들을 쓰면 monitoring/pgmon/ 에 이미 풀려 있으므로 이 단계는 건너뜁니다.
 
-  단독 설치 (https://github.com/naturalTuna/pgmon/releases 에서 두 파일을 받아 반입):
-    sha256sum -c pgmon-X.Y.Z.tar.gz.sha256
-    tar -xzf pgmon-X.Y.Z.tar.gz
-    mv pgmon-X.Y.Z pgmon
-    cd pgmon
+  단독 설치 (https://github.com/naturalTuna/pgmonhub/releases 에서 두 파일을 받아 반입):
+    sha256sum -c pgmonhub-X.Y.Z.tar.gz.sha256
+    tar -xzf pgmonhub-X.Y.Z.tar.gz
+    mv pgmonhub-X.Y.Z pgmonhub
+    cd pgmonhub
 
 ▶ 실행 권한 확인
 
-  chmod +x pgmon.sh
+  chmod +x pgmonhub.sh
   chmod +x collector/collect.sh
   chmod +x lib/*.sh
 
 ▶ 디렉토리 구조 확인
 
-  pgmon/
-  ├── pgmon.sh              # 메인 실행 파일 (화면)
-  ├── pgmon_ctl.sh          # collector 시작 / 중지 / cron 등록
-  ├── pgmon_check.sh        # 설치 / 수집 점검
+  pgmonhub/
+  ├── pgmonhub.sh           # 메인 실행 파일 (화면)
+  ├── pgmonhub_ctl.sh       # collector 시작 / 중지 / cron 등록
+  ├── pgmonhub_check.sh     # 설치 / 수집 점검
   ├── lib/
   │   ├── ui.sh             # 화면 공통 함수
   │   ├── init.sh           # 초기화 / DB 등록 관리
@@ -294,35 +294,50 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
   │   ├── replication.sh    # 복제
   │   ├── osmetrics.sh      # OS 지표 (CPU / MEM / Disk)
   │   ├── collector_ctl.sh  # collector 프로세스 관리
-  │   └── notify.sh         # 알림
+  │   ├── notify.sh         # 알림
+  │   ├── migrate.sh        # 저장소 스키마 버전 / 변경 SQL
+  │   ├── upgrade.sh        # 버전 올리기
+  │   └── compat.sh         # 옛 이름(pgmon) 호환
   ├── sql/
-  │   └── init.sql          # 저장소 DB 초기화 SQL
+  │   ├── init.sql          # 저장소 DB 초기화 SQL
+  │   └── migrations/       # 버전별 변경 SQL
   ├── collector/
   │   └── collect.sh        # 백그라운드 수집 데몬
   └── conf/                 # 실행 중 자동 생성
-      ├── pgmon.conf        # DB 접속 정보 저장
+      ├── pgmonhub.conf     # DB 접속 정보 저장
       └── *.log             # collector 로그
 
 ▶ 버전 올리기
 
-  수집한 데이터와 설정은 그대로 두고 프로그램만 바꿉니다. (자동 업그레이드 명령은 아직 없음)
+  수집한 데이터와 설정은 그대로 두고 프로그램과 저장소 구조만 바꿉니다. 옛 이름 pgmon (1.0 ~ 1.2.0) 에서도 같은 방법입니다.
 
-    1) 백업        pg_dump -U postgres -Fc pgmon > pgmon_db.dump ; cp -a pgmon/conf pgmon_conf.bak
-    2) 수집 중지   bash pgmon/pgmon_ctl.sh stop all
-    3) 교체        mv pgmon pgmon.old ; tar -xzf pgmon-X.Y.Z.tar.gz ; mv pgmon-X.Y.Z pgmon
-                   cp -a pgmon.old/conf/. pgmon/conf/
-    4) 저장소      psql -U postgres -d postgres -f pgmon/sql/init.sql
-                   여러 번 실행해도 됨. 없는 테이블 / 컬럼만 추가하고 데이터는 그대로
-    5) 시작        bash pgmon/pgmon_ctl.sh start all ; bash pgmon/pgmon_check.sh
-    6) 이상 없으면 pgmon.old 삭제
+    1) 백업        pg_dump -U postgres -Fc pgmon > pgmon_db.dump
+    2) 새 폴더     tar -xzf pgmonhub-X.Y.Z.tar.gz ; mv pgmonhub-X.Y.Z pgmonhub     (옛 폴더와 다른 이름으로)
+    3) 올리기      bash pgmonhub/pgmonhub_ctl.sh upgrade --from /경로/옛폴더
+    4) 확인        bash pgmonhub/pgmonhub_check.sh
+    5) 이상 없으면 옛 폴더 삭제 (conf 에 비밀번호가 들어 있음)
 
-  폴더 경로가 바뀌면 crontab 도 바꿔야 합니다: 예전 폴더에서 pgmon_ctl.sh cron-remove, 새 폴더에서 cron-install
+  upgrade 가 하는 일: 무엇을 할지 보여 주고 확인 → 수집 중지 → conf 복사 → 저장소 변경 SQL → 수집 시작 → crontab 을 새 폴더로
+    - 저장소 superuser 비밀번호를 한 번 묻습니다 (저장하지 않음). 계정이 postgres 가 아니면 --superuser <계정>
+    - 묻지 않고 진행: PGMONHUB_SUPER_PASS=... bash pgmonhub_ctl.sh upgrade --from ... -y
+    - 저장소 변경에 실패하면 설정을 되돌리고 옛 수집기를 다시 시작합니다
+    - 같은 폴더에 덮어썼다면 --from 없이 실행
+    - 여러 번 실행해도 됩니다. 이미 적용한 변경은 건너뜁니다
+
+  저장소의 현재 버전:  psql -U postgres -d pgmon -c "TABLE pgmon.schema_version"
   바뀐 내용은 CHANGELOG.md. 1.0 에서 올릴 때는 9장 ② 비밀번호 확인도 할 것
+
+▶ 옛 이름 pgmon 과의 관계  (1.3.0 에서 이름 변경)
+
+  바뀐 것        명령(pgmonhub*.sh), 설정 파일(conf/pgmonhub.conf), 환경변수(PGMONHUB_*), 릴리스 파일 이름
+  계속 되는 것   옛 명령(pgmon.sh, pgmon_ctl.sh, pgmon_check.sh), conf/pgmon.conf, PGMON_HOME 등 옛 환경변수
+  안 바꾼 것     저장소 DB 이름 pgmon, 스키마 pgmon, 역할 pgmon_owner / pgmon_writer / pgmon_reader / pgmon_monitor
+                 (쌓인 데이터와 접속 설정이 그대로 이어지게)
 
 ▶ 삭제
 
-    bash pgmon/pgmon_ctl.sh cron-remove ; bash pgmon/pgmon_ctl.sh stop all
-    rm -rf pgmon                                   # conf/pgmon.conf 에 비밀번호가 있으므로 꼭 삭제
+    bash pgmonhub/pgmonhub_ctl.sh cron-remove ; bash pgmonhub/pgmonhub_ctl.sh stop all
+    rm -rf pgmonhub                                   # conf/pgmonhub.conf 에 비밀번호가 있으므로 꼭 삭제
     psql -U postgres -c "DROP DATABASE pgmon"      # 수집한 데이터까지 지울 때
     psql -U postgres -c "DROP ROLE pgmon_writer, pgmon_reader, pgmon_owner"
     대상 DB 에서: DROP OWNED BY pgmon_monitor; DROP ROLE pgmon_monitor;
@@ -332,10 +347,10 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 4. 최초 실행 (초기화 절차)
 ================================================================
 
-    cd pgmon
-    bash pgmon.sh
+    cd pgmonhub
+    bash pgmonhub.sh
 
-conf/pgmon.conf 파일이 없으면 최초 실행으로 인식하고
+conf/pgmonhub.conf 파일이 없으면 최초 실행으로 인식하고
 아래 순서로 초기화를 진행합니다.
 
 [ Step 1 ] 저장소 DB 정보 입력
@@ -383,11 +398,11 @@ conf/pgmon.conf 파일이 없으면 최초 실행으로 인식하고
   → 연결 성공 시 extension 자동 설치 시도
 
 [ Step 5 ] 완료
-  → conf/pgmon.conf 저장 (권한 600, 비밀번호 포함되므로 주의)
+  → conf/pgmonhub.conf 저장 (권한 600, 비밀번호 포함되므로 주의)
   → DB 선택 화면으로 진입
 
 [ 이후 실행 ]
-  conf/pgmon.conf 가 있으면 바로 DB 선택 화면으로 진입합니다.
+  conf/pgmonhub.conf 가 있으면 바로 DB 선택 화면으로 진입합니다.
 
 
 ================================================================
@@ -398,13 +413,13 @@ conf/pgmon.conf 파일이 없으면 최초 실행으로 인식하고
 5-1. DB 선택 / 관리 화면
 ----------------------------------------------------------------
 
-pgmon 시작 후 가장 먼저 나오는 화면입니다.
+pgmonhub 시작 후 가장 먼저 나오는 화면입니다.
 등록된 DB 목록과 현재 연결 상태(● 연결됨 / ✘ 연결 불가)를 보여줍니다.
 
   1)  prod-db-1    192.168.1.10:5432   ● 연결됨
   2)  prod-db-2    192.168.1.11:5432   ✘ 연결 불가
   m)  DB 관리 (추가/수정/삭제)
-  q)  pgmon 종료
+  q)  pgmonhub 종료
 
 [ DB 관리 (m 선택) ]
   a) 신규 DB 추가        : 새로운 대상 DB 등록
@@ -499,15 +514,15 @@ pg_stat_statements extension이 설치되지 않은 경우 설치 안내 메시�
        mean(평균시간) → total(합계시간) → calls(호출수) → rows → cache → mean
   d  : 상세보기 — 번호 입력 → 전체 SQL + 통계 (calls / mean / max / rows /
        cache hit / temp blks / 실행 유저)
-  t  : 튜닝 — 번호 입력 → pgtune tune 실행 결과 표시
+  t  : 튜닝 — 번호 입력 → pgplanwise tune 실행 결과 표시
        · 파라미터($1, $2 …)가 있으면 실제 값을 넣은 SQL 을 한 줄로 입력
        · 실행 계정 선택 (모니터링 계정은 업무 테이블 조회 권한이 없을 수 있음)
        · 기본은 EXPLAIN 만 (쿼리 실행 안 함), y 입력 시 EXPLAIN ANALYZE
        · 인덱스 후보 검증은 대상 DB 에 hypopg 필요 (없으면 CREATE EXTENSION 할지 물어봄)
        · 실행계획 대안(Hash/Merge Join, 인덱스 강제) 실험은 pg_hint_plan +
          superuser 계정일 때만
-       · pgtune 위치: PGTUNE_CMD → ../../tools/pg_tune → ../pgtune → ../pg_tune → PATH
-       · 로그: pgmon/conf/pgtune_log/
+       · pgplanwise 위치: PGPLANWISE_CMD → ../../tools/ → ../pgplanwise → PATH (옛 이름 pgtune, PGTUNE_CMD 도 찾음)
+       · 로그: pgmonhub/conf/pgplanwise_log/ (옛 pgtune 으로 실행하면 pgtune_log/)
   r  : pg_stat_statements 통계 초기화 (pg_stat_statements_reset())
        확인 프롬프트 후 실행
   q  : 기능 메뉴로
@@ -656,7 +671,7 @@ Alert 발생 현황과 임계값을 관리합니다.
 
 [ CSV 내보내기 (x 키) ]
   현재 보고 있는 뷰를 CSV로 저장합니다. (summary / cpu 제외)
-  저장 위치: pgmon/conf/reports/pgmon_{닉네임}_{뷰}_{기간}_{일시}.csv
+  저장 위치: pgmonhub/conf/reports/pgmon_{닉네임}_{뷰}_{기간}_{일시}.csv
 
 [ 조작 키 ]
   p  : 기간 변경
@@ -691,45 +706,46 @@ Alert 발생 현황과 임계값을 관리합니다.
   dead_ratio_pct          : 기본 WARN 20% / CRIT 50% (dead 1,000건 이상 테이블, 메시지에 테이블명)
 
 [ 기존 설치본 ]
-  저장소 DB 에 init.sql 을 한 번 다시 실행해야 수집됩니다 (몇 번 돌려도 안전):
-    psql -U postgres -d postgres -f pgmon/sql/init.sql
+  저장소 구조가 오래됐으면 수집되지 않습니다. 버전 올리기를 한 번 실행하세요 (몇 번 돌려도 안전):
+    bash pgmonhub_ctl.sh upgrade
 
 
 ----------------------------------------------------------------
 5-11. Collector 상시 실행 / 알림
 ----------------------------------------------------------------
 
-collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 프로세스, root 불필요).
+collector 는 pgmonhub 화면을 종료해도 계속 수집한다 (일반 계정 프로세스, root 불필요).
 
-  bash pgmon_ctl.sh status              상태 확인
-  bash pgmon_ctl.sh start [닉네임|all]
-  bash pgmon_ctl.sh stop  [닉네임|all]  (watchdog 재기동 대상에서도 제외)
-  bash pgmon_ctl.sh cron-install        재부팅 자동 시작 + 5분 watchdog 을 사용자 crontab 에 등록
-  bash pgmon_ctl.sh restart [닉네임|all]
-  bash pgmon_ctl.sh cron-remove         위 crontab 항목 제거
-  bash pgmon_ctl.sh log <닉네임> [줄수]
+  bash pgmonhub_ctl.sh status              상태 확인
+  bash pgmonhub_ctl.sh start [닉네임|all]
+  bash pgmonhub_ctl.sh stop  [닉네임|all]  (watchdog 재기동 대상에서도 제외)
+  bash pgmonhub_ctl.sh cron-install        재부팅 자동 시작 + 5분 watchdog 을 사용자 crontab 에 등록
+  bash pgmonhub_ctl.sh restart [닉네임|all]
+  bash pgmonhub_ctl.sh cron-remove         위 crontab 항목 제거
+  bash pgmonhub_ctl.sh log <닉네임> [줄수]
+  bash pgmonhub_ctl.sh upgrade [--from <옛 폴더>]   버전 올리기 (3장)
 
   ※ 상시 수집을 하려면 설치 후 cron-install 을 한 번 실행해 두세요.
 
 [ 알림 ]
   cp conf/notify.conf.sample conf/notify.conf  후 채널 설정
     log     : conf/alerts.log (기본)
-    command : 메일 / 사내 메신저 스크립트 실행 (내용은 PGMON_* 환경변수)
+    command : 메일 / 사내 메신저 스크립트 실행 (내용은 PGMONHUB_* 환경변수, 옛 이름 PGMON_* 도 전달)
     webhook : JSON POST (Slack / Teams 형식)
-  변경 후: bash pgmon_ctl.sh restart
+  변경 후: bash pgmonhub_ctl.sh restart
 
 
 ----------------------------------------------------------------
-5-12. 설치 / 수집 정상 여부 점검 — pgmon_check.sh
+5-12. 설치 / 수집 정상 여부 점검 — pgmonhub_check.sh
 ----------------------------------------------------------------
 
   등록을 마친 뒤 한 번 실행해서 PASS / FAIL 리포트를 받는다.
 
-    bash pgmon_check.sh                 # C1~C6
-    bash pgmon_check.sh --alert-test    # C7 Alert 발생 시험 포함 (1~2분 추가)
-    bash pgmon_check.sh --wait 40       # C5 대기 시간 (기본 70초)
+    bash pgmonhub_check.sh                 # C1~C6
+    bash pgmonhub_check.sh --alert-test    # C7 Alert 발생 시험 포함 (1~2분 추가)
+    bash pgmonhub_check.sh --wait 40       # C5 대기 시간 (기본 70초)
 
-  C1  저장소 DB    접속 / pgmon 스키마 / 쓰기 권한
+  C1  저장소 DB    접속 / pgmon 스키마 / 스키마 버전 / 쓰기 권한
   C2  대상 DB      접속 / Primary·Standby / pg_monitor / pg_stat_statements
                    / OS 지표 경로 (pg_read_file 또는 SSH)
   C3  collector    실행 / 상시(watchdog 대상) / crontab
@@ -737,7 +753,7 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   C5  수집 증가    N초 동안 스냅샷이 실제로 늘었는지
   C6  수집 값      CPU / MEM 값, HA 역할이 실제 DB 와 맞는지
   C7  Alert        임시 임계값(lock_count WARN 0)으로 발생 확인 → 바로 원복
-  결과: conf/pgmon_check_<시각>.txt
+  결과: conf/pgmonhub_check_<시각>.txt
 
 
 ================================================================
@@ -748,7 +764,7 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   ──────────────────────────────────────────────
   q           현재 화면에서 한 단계 뒤로 (기능 메뉴 → DB 선택)
   ESC         DB 선택 화면으로 바로 이동
-  Ctrl+C      pgmon 화면 종료 (collector 는 계속 수집 — 끄려면 pgmon_ctl.sh stop)
+  Ctrl+C      pgmonhub 화면 종료 (collector 는 계속 수집 — 끄려면 pgmonhub_ctl.sh stop)
   r           즉시 갱신 (대시보드)
   f           필터 순환 (세션)
   s           정렬 변경 (세션 / Statement / Object)
@@ -758,7 +774,7 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   p           기간 변경 (Report)
   x           CSV 내보내기 (Report)
   e           항목 수정 (Settings / Alert)
-  t           Collector 토글 (Settings) / pgtune 튜닝 (Statement)
+  t           Collector 토글 (Settings) / pgplanwise 튜닝 (Statement)
   d           SQL 상세보기 (Statement)
 
 
@@ -766,10 +782,10 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
 7. 파일 구조
 ================================================================
 
-  pgmon/
-  ├── pgmon.sh                   메인 실행 파일
-  ├── pgmon_ctl.sh               collector 관리
-  ├── pgmon_check.sh             점검 리포트
+  pgmonhub/
+  ├── pgmonhub.sh                   메인 실행 파일
+  ├── pgmonhub_ctl.sh               collector 관리
+  ├── pgmonhub_check.sh             점검 리포트
   ├── lib/
   │   ├── ui.sh                  색상 / 헤더 / 게이지 등 공통 UI 함수
   │   ├── init.sh                초기화 / conf 저장 / DB 등록 관리
@@ -784,20 +800,24 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   │   ├── replication.sh         복제 화면
   │   ├── osmetrics.sh           OS 지표
   │   ├── collector_ctl.sh       collector 프로세스 관리
-  │   └── notify.sh              알림 (다른 스크립트에서도 사용)
+  │   ├── notify.sh              알림 (다른 스크립트에서도 사용)
+  │   ├── migrate.sh             저장소 스키마 버전 확인 / 변경 SQL 적용
+  │   ├── upgrade.sh             버전 올리기
+  │   └── compat.sh              옛 이름(pgmon)의 환경변수 / 설정 파일 호환
   ├── sql/
-  │   └── init.sql               저장소 DB 초기화 SQL
-  │                              (role / database / schema / table / index 생성)
+  │   ├── init.sql               저장소 DB 초기화 SQL
+  │   │                          (role / database / schema / table / index 생성)
+  │   └── migrations/            버전별 변경 SQL (번호 순서로 한 번씩)
   ├── collector/
   │   └── collect.sh             백그라운드 수집 데몬
-  │                              (pgmon.sh 에서 DB 선택 시 자동 실행)
+  │                              (pgmonhub.sh 에서 DB 선택 시 자동 실행)
   └── conf/                      실행 중 자동 생성
-      ├── pgmon.conf             DB 접속 정보 (권한 600)
+      ├── pgmonhub.conf             DB 접속 정보 (권한 600)
       ├── .collector_1.pid       collector 프로세스 PID
       ├── collector_{닉네임}.log collector 실행 로그
       ├── notify.conf            알림 설정 (notify.conf.sample 을 복사해서 만듦)
       ├── alerts.log             알림 기록 (log 채널)
-      ├── pgtune_log/            튜닝 결과
+      ├── pgplanwise_log/        튜닝 결과
       └── reports/               CSV 내보내기 저장 폴더
 
 
@@ -837,7 +857,7 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
 [ 문제 7 ] Collector가 "중지됨" 으로 표시됨
   → Settings 화면에서 t 키로 재시작
   → 로그 확인: cat conf/collector_{닉네임}.log | tail -30
-  → pgmon.conf 의 REPO_PASS 가 변경되었다면 conf 파일 직접 수정 후 재시작
+  → pgmonhub.conf 의 REPO_PASS 가 변경되었다면 conf 파일 직접 수정 후 재시작
 
 [ 문제 8 ] Report 화면에 데이터가 없음
   → Collector가 실행 중인지 Settings 에서 확인
@@ -853,9 +873,9 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
 9. 보안 주의사항
 ================================================================
 
-  ① conf/pgmon.conf 에는 DB 비밀번호가 평문으로 저장됩니다.
+  ① conf/pgmonhub.conf 에는 DB 비밀번호가 평문으로 저장됩니다.
      파일 권한은 자동으로 600(소유자만 읽기)으로 설정되지만,
-     pgmon 실행 계정을 전용 OS 계정으로 분리하는 것을 권장합니다.
+     pgmonhub 실행 계정을 전용 OS 계정으로 분리하는 것을 권장합니다.
 
   ② 예전 버전으로 설치한 저장소 DB 는 기본 비밀번호(= 역할명)가 남아 있을 수 있습니다.
      확인 (접속되면 기본 비밀번호 그대로):
@@ -864,11 +884,11 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
            || echo "$r OK"
        done
      조치:
-       ALTER ROLE pgmon_writer PASSWORD '새비밀번호';   → pgmon.conf 의 REPO_PASS 도 같이 수정 후 수집기 재기동
+       ALTER ROLE pgmon_writer PASSWORD '새비밀번호';   → pgmonhub.conf 의 REPO_PASS 도 같이 수정 후 수집기 재기동
        ALTER ROLE pgmon_owner  NOLOGIN;                -- 접속에 쓰지 않음
        ALTER ROLE pgmon_reader NOLOGIN;                -- 쓰는 곳이 없으면 (쓰면 비밀번호만 변경)
      예전 버전은 대상 DB 비밀번호를 저장소 DB(registered_db.password)에도 평문 저장했습니다.
-     새 init.sql 을 한 번 다시 실행하면 지워집니다 (수집기는 conf 의 값만 사용).
+     버전 올리기(upgrade)를 하면 지워집니다 (수집기는 conf 의 값만 사용).
 
   ③ 대상 DB 접속 계정(pgmon_monitor)은 최소 권한만 부여하세요.
      pg_monitor 역할이면 충분하며, superuser는 사용하지 마세요.
@@ -876,7 +896,7 @@ collector 는 pgmon 화면을 종료해도 계속 수집한다 (일반 계정 �
   ④ 수집기는 대상 DB 에서 읽은 이름/쿼리 문자열을 전부 이스케이프해서 저장합니다.
      (예전 버전은 테이블명 등 일부 값이 이스케이프되지 않아, 대상 DB 일반 사용자가
       테이블 이름으로 저장소 DB 에 SQL 을 실행시킬 수 있었습니다 → 업데이트 필수)
-     수집 쿼리는 잠금 3초 / 실행 30초 제한 (PGMON_LOCK_TIMEOUT / PGMON_STMT_TIMEOUT 환경변수로 변경)
+     수집 쿼리는 잠금 3초 / 실행 30초 제한 (PGMONHUB_LOCK_TIMEOUT / PGMONHUB_STMT_TIMEOUT 환경변수로 변경)
 
   ⑤ pg_terminate_backend (세션 Kill) 기능은 권한이 있는 경우에만
      동작합니다. 실수로 서비스 세션을 종료하지 않도록 주의하세요.
