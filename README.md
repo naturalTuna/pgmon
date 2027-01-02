@@ -108,7 +108,7 @@ PR 과 main 은 GitHub Actions 가 PG 18 과 13 ~ 17, 19 에서 같은 테스트
 2. main 에서 태그 push: `git tag vX.Y.Z && git push origin vX.Y.Z`
 3. `release` 워크플로가 테스트 후 tarball 과 sha256 을 Release 에 올림
 
-로컬에서 만들어 보려면 `bash scripts/make_release.sh` 를 실행하세요 (Go 필요). 같은 내용과 같은 Go 버전(`go.mod` 의 toolchain)이면 sha256 이 항상 같습니다.
+로컬에서 만들어 보려면 `bash scripts/make_release.sh` 를 실행하세요 (Go 필요). 같은 환경과 같은 Go 버전(`go.mod` 의 toolchain)이면 sha256 이 같습니다. 배포본의 기준은 릴리스에 올라간 `.sha256` 입니다.
 
 릴리스 파일에 든 오픈소스의 라이선스는 `THIRD_PARTY_LICENSES.txt` 에 있습니다.
 

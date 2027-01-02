@@ -5,7 +5,7 @@
 # 릴리스 tarball + sha256 생성  [naturalTuna]
 #   사용: bash scripts/make_release.sh            → dist/pgmonhub-X.Y.Z.tar.gz, .sha256
 #   버전은 manifest.json, 파일 시각은 CHANGELOG.md 의 해당 버전 날짜를 쓴다.
-#   → 같은 내용이면 언제 어디서 만들어도 sha256 이 같음 (pg_project 의 modules.lock 과 대조하는 값)
+#   → 같은 내용을 같은 환경에서 만들면 sha256 이 같음 (pg_project 의 modules.lock 과 대조하는 값)
 #   웹 서버 실행 파일은 go.mod 의 toolchain 버전으로 빌드해야 sha256 이 같음
 #   git 에 커밋된 내용만 담는다 → conf/pgmonhub.conf(비밀번호) 같은 실행 산출물이 섞이지 않음
 # =============================================================
