@@ -38,6 +38,7 @@ echo "== 1. 접속 실패 알림 =="
 ( echo "begin; select 1;"; sleep 90 ) | PGAPPNAME=itx PGPASSWORD=a psql -Xq -U hubt_app -h "$H" -p "$P" -d hubt_tgt >/dev/null 2>&1 &
 start
 waitfor 45 "select count(*) from pgmon.alert_history where metric_name='idle_in_tx_sessions' and resolved_at is null" 1 && ok "평소 알림 발생" || bad "idle in tx 알림"
+chk "OS 지표를 못 읽으면 0 이 아니라 빈 값" "$(r "select count(*) from pgmon.snap_server_info where pg_version<>'' and (cpu_usage_pct is not null or mem_total_mb is not null)")" 0
 chk "정상일 때 접속 실패 알림 없음" "$(r "select count(*) from pgmon.alert_history where metric_name='db_down_sec'")" 0
 sq postgres "alter role hubt_mon nologin" >/dev/null
 waitfor 60 "select severity from pgmon.alert_history where metric_name='db_down_sec' and resolved_at is null" CRIT && ok "접속이 안 되면 심각 알림" || bad "접속 실패 알림 없음"
