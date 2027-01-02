@@ -247,8 +247,13 @@ func parseTemplates() *template.Template {
 			} else {
 				n.Set(k, v)
 			}
+			if k == "range" {
+				n.Del("from")
+				n.Del("to")
+			}
 			return "?" + n.Encode()
 		},
+		"day": func(t int64) string { return time.Unix(t, 0).Format("2006-01-02 15:04") },
 		"numeric": func(k kind) bool {
 			return k == kNum || k == kDec || k == kBytes || k == kPct || k == kHit || k == kMs || k == kSec
 		},

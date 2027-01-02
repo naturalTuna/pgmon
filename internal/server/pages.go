@@ -272,7 +272,10 @@ var clusterCharts = [][3]string{{"cpu", "CPU 사용률", "%"}, {"mem", "메모�
 	{"lag", "복제 지연 (최대)", "초"}, {"wal", "WAL 디렉터리 크기", "B"}, {"dr", "디스크 읽기", "KB/s"}, {"dw", "디스크 쓰기", "KB/s"}}
 
 func (s *Server) clusterPage(q *req) error {
-	r := q.rng("1h", len(ranges))
+	r := q.rng("1h")
+	// 자동 갱신은 지금 상태(live)와 statement(top)를 따로 가져감. 긴 기간의 집계를 10초마다 하지 않게
+	part := q.r.Header.Get("X-Live")
+	var err error
 	type slow struct {
 		Node *Node
 		session
@@ -284,16 +287,21 @@ func (s *Server) clusterPage(q *req) error {
 	}
 	var top []stmt
 	for _, n := range q.cluster.Nodes {
-		ss, _, _, err := s.loadSessions(q, n.ID)
-		if err != nil {
-			return err
+		var ss []session
+		if part != "top" {
+			if ss, _, _, err = s.loadSessions(q, n.ID); err != nil {
+				return err
+			}
 		}
 		for _, x := range ss {
 			if x.State != "idle" && x.State != "" && (x.Dur >= 1 || x.BlockedBy != "") {
 				long = append(long, slow{n, x})
 			}
 		}
-		rows, err := s.stmtRows(q, n.ID, ranges[0], "total", 5, "")
+		if part == "live" {
+			continue
+		}
+		rows, err := s.stmtRows(q, n.ID, r, "total", 5, "")
 		if err != nil {
 			return err
 		}
@@ -303,7 +311,11 @@ func (s *Server) clusterPage(q *req) error {
 	}
 	sort.SliceStable(long, func(i, j int) bool { return long[i].Dur > long[j].Dur })
 	sort.SliceStable(top, func(i, j int) bool { return top[i].Total > top[j].Total })
-	return s.render(q, 200, "cluster", q.cluster.Name, m{"Range": r, "Ranges": ranges, "Charts": clusterCharts, "Long": long[:min(5, len(long))], "Top": top[:min(5, len(top))]})
+	p, err := s.picker(q.ctx, q, r)
+	if err != nil {
+		return err
+	}
+	return s.render(q, 200, "cluster", q.cluster.Name, m{"Range": p, "Charts": clusterCharts, "Long": long[:min(5, len(long))], "Top": top[:min(5, len(top))]})
 }
 
 // 수집 주기의 3배까지는 수집 간격 때문에 빈 칸, 더 길면 수집이 멈춘 구간으로 본다
@@ -316,7 +328,8 @@ func gapSeconds(c *Cluster) int {
 }
 
 func (s *Server) seriesJSON(q *req) error {
-	ts, nodes, err := s.series(q.ctx, q.cluster, q.rng("1h", len(ranges)))
+	r := q.rng("1h")
+	ts, nodes, err := s.series(q.ctx, q.cluster, r)
 	if err != nil {
 		return err
 	}
@@ -331,7 +344,7 @@ func (s *Server) seriesJSON(q *req) error {
 		ids = append(ids, int32(n.ID))
 	}
 	rows, err := s.db.Query(q.ctx, `SELECT extract(epoch FROM h.fired_at)::bigint, h.severity, r.nickname || ': ' || h.message FROM pgmon.alert_history h JOIN pgmon.registered_db r USING (db_id)
-		WHERE h.db_id = ANY($1) AND h.fired_at >= to_timestamp($2) ORDER BY h.fired_at DESC LIMIT 100`, ids, ts[0])
+		WHERE h.db_id = ANY($1) AND h.fired_at >= $2 AND h.fired_at < $3 ORDER BY h.fired_at DESC LIMIT 100`, ids, r.From, r.To)
 	if err != nil {
 		return err
 	}
@@ -349,7 +362,7 @@ func (s *Server) seriesJSON(q *req) error {
 		}
 	}
 	q.w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(q.w).Encode(m{"gap": gapSeconds(q.cluster), "t": ts, "nodes": nodes, "events": evs})
+	return json.NewEncoder(q.w).Encode(m{"gap": max(gapSeconds(q.cluster), 2*r.bucket(240)), "t": ts, "nodes": nodes, "events": evs})
 }
 
 // ── 세션 / statement ────────────────────────────────────────
@@ -425,7 +438,7 @@ var stmtSorts = [][2]string{{"total", "총 시간"}, {"mean", "평균"}, {"calls
 const stmtDelta = `WITH x AS (
 	SELECT queryid, usename, dbname, query, collected_at, max_exec_ms, calls, total_exec_ms, rows, shared_blks_hit AS hit, shared_blks_read AS rd,
 	       lag(calls) OVER w AS pc, lag(total_exec_ms) OVER w AS pt, lag(rows) OVER w AS pr, lag(shared_blks_hit) OVER w AS ph, lag(shared_blks_read) OVER w AS pd
-	  FROM pgmon.snap_statement WHERE db_id = $1 AND collected_at >= $2 AND ($3 = '' OR queryid::text = $3)
+	  FROM pgmon.snap_statement WHERE db_id = $1 AND collected_at >= $2 AND collected_at < $4 AND ($3 = '' OR queryid::text = $3)
 	WINDOW w AS (PARTITION BY queryid, usename, dbname ORDER BY collected_at)
 ), d AS (
 	SELECT queryid, usename, dbname, query, collected_at, max_exec_ms,
@@ -434,17 +447,27 @@ const stmtDelta = `WITH x AS (
 	  FROM x WHERE pc IS NOT NULL
 ) `
 
+// 값이 누적이라 증가량은 처음과 끝만 있어도 맞다. 긴 기간은 수집분을 1000개 안팎만 골라 읽음 (30일이면 43분에 하나)
+const stmtSampleOver = 48 * time.Hour
+const stmtSample = ` AND collected_at = ANY(ARRAY(SELECT p.at FROM generate_series(0, 1000) i, LATERAL (SELECT collected_at AS at FROM pgmon.snap_statement
+	WHERE db_id = $1 AND collected_at >= $2 + ($4 - $2) / 1000 * i AND collected_at < least($4, $2 + ($4 - $2) / 1000 * (i + 1)) ORDER BY collected_at LIMIT 1) p
+	UNION SELECT max(collected_at) FROM pgmon.snap_statement WHERE db_id = $1 AND collected_at >= $2 AND collected_at < $4))`
+
 func (s *Server) stmtRows(q *req, db int, r ranged, order string, limit int, qid string) ([]stmtRow, error) {
 	// 정렬은 숫자 자리(ORDER BY 식)에 컬럼 번호를 쓸 수 없으므로 바깥에서 이름으로
 	ord := map[string]string{"total": "ms DESC", "mean": "ms / calls DESC", "calls": "calls DESC", "rows": "rows DESC", "hit": "hit / nullif(hit + rd, 0) NULLS LAST"}[order]
-	rows, err := s.db.Query(q.ctx, stmtDelta+`, g AS (
+	base := stmtDelta
+	if qid == "" && r.D > stmtSampleOver {
+		base = strings.Replace(base, "AND ($3 = ''", stmtSample+" AND ($3 = ''", 1)
+	}
+	rows, err := s.db.Query(q.ctx, base+`, g AS (
 		SELECT queryid, (array_agg(usename ORDER BY collected_at DESC))[1] AS usename, (array_agg(dbname ORDER BY collected_at DESC))[1] AS dbname,
 		       (array_agg(query ORDER BY collected_at DESC))[1] AS query, sum(calls)::float8 AS calls, sum(ms)::float8 AS ms, max(max_exec_ms)::float8 AS mx,
 		       sum(rows)::float8 AS rows, sum(hit)::float8 AS hit, sum(rd)::float8 AS rd
 		  FROM d GROUP BY queryid HAVING sum(calls) > 0)
 		SELECT queryid::text, coalesce(usename, ''), coalesce(dbname, ''), coalesce(query, ''), calls::bigint, ms, ms / calls, coalesce(mx, 0), coalesce(rows, 0),
 		       coalesce(100 * hit / nullif(hit + rd, 0), 100), coalesce(100 * ms / nullif(sum(ms) OVER (), 0), 0)
-		  FROM g ORDER BY `+ord+` LIMIT $4`, db, time.Now().Add(-r.D), qid, limit)
+		  FROM g ORDER BY `+ord+` LIMIT $5`, db, r.From, qid, r.To, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -455,12 +478,16 @@ func (s *Server) stmtRows(q *req, db int, r ranged, order string, limit int, qid
 }
 
 func (s *Server) statements(q *req) error {
-	r, so := q.rng("1h", 4), pick(stmtSorts, q.r.URL.Query().Get("sort"))
+	r, so := q.rng("1h"), pick(stmtSorts, q.r.URL.Query().Get("sort"))
 	rows, err := s.stmtRows(q, q.node.ID, r, so, 50, "")
 	if err != nil {
 		return err
 	}
-	return s.render(q, 200, "statements", "statement", m{"Rows": rows, "Range": r, "Ranges": ranges[:4], "Sorts": stmtSorts, "Sort": so})
+	p, err := s.picker(q.ctx, q, r)
+	if err != nil {
+		return err
+	}
+	return s.render(q, 200, "statements", "statement", m{"Rows": rows, "Range": p, "Sorts": stmtSorts, "Sort": so})
 }
 
 func (s *Server) statement(q *req) error {
@@ -468,7 +495,7 @@ func (s *Server) statement(q *req) error {
 	if _, err := strconv.ParseInt(qid, 10, 64); err != nil {
 		return errNotFound
 	}
-	r := q.rng("6h", 4)
+	r := q.rng("6h")
 	rows, err := s.stmtRows(q, q.node.ID, r, "total", 1, qid)
 	if err != nil {
 		return err
@@ -481,18 +508,22 @@ func (s *Server) statement(q *req) error {
 		return errNotFound
 	}
 	b := int64(r.bucket(120))
-	res, err := s.db.Query(q.ctx, stmtDelta+`SELECT (floor(extract(epoch FROM collected_at) / $4) * $4)::bigint, (sum(ms) / nullif(sum(calls), 0))::float8, sum(calls)::float8 FROM d GROUP BY 1 ORDER BY 1`,
-		q.node.ID, time.Now().Add(-r.D), qid, b)
+	res, err := s.db.Query(q.ctx, stmtDelta+`SELECT (floor(extract(epoch FROM collected_at) / $5) * $5)::bigint, (sum(ms) / nullif(sum(calls), 0))::float8, sum(calls)::float8 FROM d GROUP BY 1 ORDER BY 1`,
+		q.node.ID, r.From, qid, r.To, b)
 	if err != nil {
 		return err
 	}
-	ch := newChart(time.Now().Add(-r.D), time.Now(), b, "평균 시간", "호출 수")
+	ch := newChart(r.From, r.To, b, "평균 시간", "호출 수")
 	var t int64
 	var ms, calls *float64
 	if _, err := pgx.ForEachRow(res, []any{&t, &ms, &calls}, func() error { ch.put(t, ms, calls); return nil }); err != nil {
 		return err
 	}
-	d := m{"QID": qid, "Text": text, "Range": r, "Ranges": ranges[:4], "Mean": ch.only(0), "Calls": ch.only(1)}
+	p, err := s.picker(q.ctx, q, r)
+	if err != nil {
+		return err
+	}
+	d := m{"QID": qid, "Text": text, "Range": p, "Mean": ch.only(0), "Calls": ch.only(1)}
 	if len(rows) > 0 {
 		d["Row"] = rows[0]
 	}
@@ -513,7 +544,7 @@ type chartSeries struct {
 
 func newChart(from, to time.Time, step int64, names ...string) *chart {
 	c := &chart{step: step, Gap: max(3*step, 200)}
-	for t := from.Unix() / step * step; t <= to.Unix(); t += step {
+	for t := from.Unix() / step * step; t < to.Unix(); t += step {
 		c.T = append(c.T, t)
 	}
 	for _, n := range names {
@@ -547,16 +578,20 @@ func (s *Server) viewPage(q *req) error {
 	if v == nil {
 		return errNotFound
 	}
-	r := q.rng("24h", len(ranges))
+	r := q.rng("24h")
 	t, err := s.runView(q.ctx, v, q.node.ID, r)
 	if err != nil {
 		return err
 	}
 	if q.r.URL.Query().Get("csv") != "" {
-		s.audit(q.ctx, q.user.Login, clientIP(q.r), "csv_export", fmt.Sprintf("db=%s view=%s range=%s", q.node.Name, v.Key, r.Key))
-		return s.writeCSV(q, t, strings.TrimPrefix(v.Key, "r-")+"_"+r.Key)
+		s.audit(q.ctx, q.user.Login, clientIP(q.r), "csv_export", fmt.Sprintf("db=%s view=%s range=%s", q.node.Name, v.Key, r.FileKey()))
+		return s.writeCSV(q, t, strings.TrimPrefix(v.Key, "r-")+"_"+r.FileKey())
 	}
-	d := m{"T": t, "V": v, "Range": r, "Ranges": ranges}
+	p, err := s.picker(q.ctx, q, r)
+	if err != nil {
+		return err
+	}
+	d := m{"T": t, "V": v, "Range": p}
 	for menu, keys := range tabs {
 		for _, k := range keys {
 			if k == v.Key {
@@ -575,7 +610,7 @@ func (s *Server) viewPage(q *req) error {
 			i, _ := strconv.Atoi(c)
 			cols, names = append(cols, i), append(names, v.Cols[i].Head)
 		}
-		ch := newChart(time.Now().Add(-r.D), time.Now(), int64(r.bucket(60)), names...)
+		ch := newChart(r.From, r.To, int64(r.bucket(60)), names...)
 		for _, row := range t.Rows {
 			vals := make([]*float64, len(cols))
 			for k, i := range cols {

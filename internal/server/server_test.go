@@ -431,7 +431,7 @@ func TestStatementDelta(t *testing.T) {
 	}
 	e.sql(ins, "20 min", int64(7), int64(99999), 99999.0) // 한 번만 보임 → 증가량을 알 수 없으므로 빼야 함
 	q := &req{ctx: context.Background()}
-	rows, err := e.s.stmtRows(q, 1, ranges[0], "total", 10, "")
+	rows, err := e.s.stmtRows(q, 1, lastRange("1h"), "total", 10, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestStatementDelta(t *testing.T) {
 		t.Errorf("증가량: %+v", rows)
 	}
 	for _, o := range stmtSorts {
-		if _, err := e.s.stmtRows(q, 1, ranges[0], o[0], 10, ""); err != nil {
+		if _, err := e.s.stmtRows(q, 1, lastRange("1h"), o[0], 10, ""); err != nil {
 			t.Errorf("정렬 %s: %v", o[0], err)
 		}
 	}

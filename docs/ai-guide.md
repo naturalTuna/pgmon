@@ -20,7 +20,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 이 문서의 버전 | pgmonhub 1.4.0 |
+| 이 문서의 버전 | pgmonhub 1.5.0 |
 | 무엇 | `bash` 와 `psql` 로 동작하는 PostgreSQL 터미널 모니터링. 화면 + 수집 데몬 + 알림 |
 | 대상 DB | PostgreSQL 13 ~ 19. 서버에 설치할 것 없음 |
 | 저장소 DB | PostgreSQL 11 이상. DB 이름은 `pgmon` 고정 |
