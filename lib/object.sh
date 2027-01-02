@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/object.sh  – 오브젝트 (테이블 / 인덱스) 화면
 # =============================================================
@@ -8,12 +8,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
 
 object_run() {
     local idx=$1
-    local nick="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
-    local host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-    local port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")"
-    local dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
-    local user="$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")"
-    local pass="$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")"
+    local nick="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
+    local host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+    local port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")"
+    local dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
+    local user="$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")"
+    local pass="$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")"
 
     _psql() {
         PGPASSWORD="$pass" psql -h "$host" -p "$port" \
@@ -24,7 +24,7 @@ object_run() {
     local sort_table="size"  # size | seq | dead
 
     while true; do
-        ui_header "pgmon — Objects  [${nick}]" \
+        ui_header "pgmonhub — Objects  [${nick}]" \
             "[t/i/u/b] 뷰전환  [s] 정렬  [q] 뒤로   현재: ${view}"
 
         case "$view" in

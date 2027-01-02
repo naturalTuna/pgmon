@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/notify.sh – Alert 발송 (틀)
 # =============================================================
@@ -15,7 +15,9 @@
 #  새 채널을 추가하려면: _notify_<이름>() 함수를 만들고 NOTIFY_CHANNELS 에 이름 추가
 # =============================================================
 
-NOTIFY_CONF="${PGMON_HOME}/conf/notify.conf"
+# 다른 스크립트(pg_project 의 VIP / 노드 감시 등)는 옛 이름 PGMON_HOME 으로 부를 수 있음
+PGMONHUB_HOME="${PGMONHUB_HOME:-${PGMON_HOME:-}}"
+NOTIFY_CONF="${PGMONHUB_HOME}/conf/notify.conf"
 NOTIFY_CHANNELS="log"
 NOTIFY_MIN_SEVERITY="WARN"        # WARN | CRIT
 NOTIFY_ON_RESOLVE="true"
@@ -27,11 +29,14 @@ NOTIFY_TIMEOUT=5
 
 _notify_log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [${N_EVENT}] [${N_SEVERITY}] ${N_DB} ${N_METRIC}=${N_VALUE} (임계값 ${N_THRESHOLD}) ${N_MESSAGE}" \
-        >> "${PGMON_HOME}/conf/alerts.log"
+        >> "${PGMONHUB_HOME}/conf/alerts.log"
 }
 
 _notify_command() {
     [[ -z "$NOTIFY_COMMAND" ]] && return 0
+    PGMONHUB_EVENT="$N_EVENT" PGMONHUB_SEVERITY="$N_SEVERITY" PGMONHUB_DB="$N_DB" \
+    PGMONHUB_METRIC="$N_METRIC" PGMONHUB_VALUE="$N_VALUE" PGMONHUB_THRESHOLD="$N_THRESHOLD" \
+    PGMONHUB_MESSAGE="$N_MESSAGE" PGMONHUB_HOST="$(hostname)" \
     PGMON_EVENT="$N_EVENT" PGMON_SEVERITY="$N_SEVERITY" PGMON_DB="$N_DB" \
     PGMON_METRIC="$N_METRIC" PGMON_VALUE="$N_VALUE" PGMON_THRESHOLD="$N_THRESHOLD" \
     PGMON_MESSAGE="$N_MESSAGE" PGMON_HOST="$(hostname)" \
@@ -41,7 +46,7 @@ _notify_command() {
 _notify_webhook() {
     [[ -z "$NOTIFY_WEBHOOK_URL" ]] && return 0
     command -v curl &>/dev/null || return 1
-    local text="[pgmon] ${N_EVENT} ${N_SEVERITY} ${N_DB} ${N_METRIC}=${N_VALUE} (임계값 ${N_THRESHOLD}) ${N_MESSAGE}"
+    local text="[pgmonhub] ${N_EVENT} ${N_SEVERITY} ${N_DB} ${N_METRIC}=${N_VALUE} (임계값 ${N_THRESHOLD}) ${N_MESSAGE}"
     # JSON 문자열 이스케이프: \ " 그리고 개행/탭/기타 제어문자 (메시지에 개행이 있으면 JSON 이 깨져 알림 누락되던 문제)
     text="${text//\\/\\\\}"; text="${text//\"/\\\"}"
     text="${text//$'\n'/\\n}"; text="${text//$'\r'/\\r}"; text="${text//$'\t'/\\t}"

@@ -1,9 +1,16 @@
 # 변경 이력
 
-버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmon-X.Y.Z.tar.gz` 가 모두 같습니다.
+버전은 `manifest.json` 의 `version`, git 태그 `vX.Y.Z`, 릴리스 파일 `pgmonhub-X.Y.Z.tar.gz` (1.2.0 까지는 `pgmon-X.Y.Z.tar.gz`) 가 모두 같습니다.
 
-## [Unreleased]
+## [1.3.0] - 2027-01-02
 
+**이름을 `pgmon` 에서 `pgmonhub` 로 바꿨습니다.** 옛 명령, `conf/pgmon.conf`, `PGMON_*` 환경변수도 계속 동작합니다.
+저장소 DB `pgmon`, 스키마 `pgmon`, 역할 `pgmon_*` 은 쌓인 데이터와 접속 설정이 이어지도록 바꾸지 않았습니다.
+
+- `pgmonhub_ctl.sh upgrade [--from <옛 폴더>]` 추가: 설정과 수집 데이터를 유지하고 버전을 올림. 저장소 변경에 실패하면 되돌리고 옛 수집기를 다시 시작
+- 저장소에 스키마 버전 기록(`pgmon.schema_version`), 버전별 변경 SQL(`sql/migrations/`). 점검 리포트 C1 과 수집기 로그에서 버전이 낮으면 알림
+- Statement 화면의 튜닝: 새 이름 `pgplanwise` 를 먼저 찾고 옛 이름 `pgtune` 은 그다음. `PGPLANWISE_CMD` 추가 (`PGTUNE_CMD` 도 동작)
+- 알림 `command` 채널에 `PGMONHUB_*` 환경변수 추가 (옛 `PGMON_*` 도 같이 전달)
 - 문서: 가이드를 지금 코드에 맞게 수정(버전 올리기 / 삭제 추가, 빠진 임계값과 수집 주기, 파일 구성), 다른 도구와 비교, 생성형 AI 에 첨부하는 안내서 추가
 - 부르는 곳이 없는 함수 / 변수 삭제 (화면과 수집 동작은 그대로)
 - 대시보드가 결과를 쓰지 않으면서 매번 실행하던 `listen_addresses` 조회 제거

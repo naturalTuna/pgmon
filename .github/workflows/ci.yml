@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # PG 컨테이너에서 tests/*.sh 실행 (기준 PG 18 + 대상 지원 범위 13~17, 19), 릴리스 tarball 생성 확인
 name: ci
 on:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/alert.sh  – Alert 조회 / 임계값 설정 화면
 # =============================================================
@@ -22,14 +22,14 @@ _repo_exec() {
 
 alert_run() {
     local idx=$1
-    local nick="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
+    local nick="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
     local db_id
     db_id=$(_repo_psql "SELECT db_id FROM pgmon.registered_db WHERE nickname='${nick}'")
 
     local view="active"   # active | history | config
 
     while true; do
-        ui_header "pgmon — Alert  [${nick}]" \
+        ui_header "pgmonhub — Alert  [${nick}]" \
             "[a] 활성 Alert  [h] 이력  [c] 임계값 설정  [r] 해소처리  [q] 뒤로"
 
         case "$view" in

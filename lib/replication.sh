@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/replication.sh  – 복제 (Replication) 화면
 # =============================================================
@@ -35,7 +35,7 @@ replication_run() {
     db_id=$(_rpsql "SELECT db_id FROM pgmon.registered_db WHERE nickname='${nick}'")
 
     while true; do
-        ui_header "pgmon — Replication  [${nick}]" \
+        ui_header "pgmonhub — Replication  [${nick}]" \
             "$(date '+%H:%M:%S')  |  자동갱신 ${REPL_INTERVAL:-10}초  |  [r] 즉시갱신  [q] 뒤로"
 
         local is_rec

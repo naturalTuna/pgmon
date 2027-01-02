@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/report.sh  – 기간별 트렌드 리포트 화면
 # =============================================================
@@ -63,7 +63,7 @@ _period_trunc() {
 
 report_run() {
     local idx=$1
-    local _pgmon_k1="TARGET_${idx}_NICKNAME"; local nick="${!_pgmon_k1}"
+    local _k1="TARGET_${idx}_NICKNAME"; local nick="${!_k1}"
     local db_id
     db_id=$(_repo_psql "SELECT db_id FROM pgmon.registered_db WHERE nickname='${nick}'")
 
@@ -76,7 +76,7 @@ report_run() {
         local trunc_str
         trunc_str=$(_period_trunc "$period")
 
-        ui_header "pgmon — Report  [${nick}]" \
+        ui_header "pgmonhub — Report  [${nick}]" \
             "기간: ${period}  [p] 기간변경  [v] 뷰변경 (${view})  [x] CSV내보내기  [q] 뒤로"
 
         case "$view" in
@@ -476,7 +476,7 @@ LIMIT 40" | while IFS='|' read -r ts warn_c crit_c top_metric; do
                 local ans
                 read -r -n1 ans
                 if [[ "${ans,,}" == "y" ]]; then
-                    local out_dir="${PGMON_HOME}/conf/reports"
+                    local out_dir="${PGMONHUB_HOME}/conf/reports"
                     mkdir -p "$out_dir"
                     local fname="${out_dir}/pgmon_${nick}_${view}_${period}_$(date +%Y%m%d_%H%M%S).csv"
 

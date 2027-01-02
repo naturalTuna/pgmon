@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/init.sh  – 최초 초기화 및 DB 등록 관리
 #
-#  pgmon — Copyright (c) 2026 naturalTuna
-#  https://github.com/naturalTuna/pgmon
+#  pgmonhub — Copyright (c) 2026 naturalTuna
+#  https://github.com/naturalTuna/pgmonhub
 # =============================================================
 source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
 
-CONF_FILE="${PGMON_HOME}/conf/pgmon.conf"
+# shellcheck source=compat.sh
+source "${PGMONHUB_HOME}/lib/compat.sh"
+# shellcheck source=migrate.sh
+source "${PGMONHUB_HOME}/lib/migrate.sh"
+CONF_FILE="$(hub_conf_file)"
 
 # ── conf 로드 ─────────────────────────────────────────────────
 conf_load() {
@@ -22,8 +26,8 @@ conf_save() {
     # 값은 printf %q 로 셸 이스케이프해서 저장한다
     # (패스워드에 " $ ` 등이 있어도 source 시 깨지지 않도록)
     {
-        printf '# pgmon configuration — auto generated %s\n\n' "$(date '+%Y-%m-%d %H:%M:%S')"
-        printf '# ── 모니터링 저장소 DB (pgmon 자체 DB) ──────────────────────\n'
+        printf '# pgmonhub configuration — auto generated %s\n\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+        printf '# ── 모니터링 저장소 DB (pgmonhub 자체 DB) ──────────────────────\n'
         printf 'REPO_HOST=%q\n'   "${REPO_HOST}"
         printf 'REPO_PORT=%q\n'   "${REPO_PORT}"
         printf 'REPO_DBNAME=%q\n' "${REPO_DBNAME}"
@@ -57,11 +61,11 @@ repo_psql() {
 target_psql() {
     local idx=$1; shift
     local host port dbname user pass
-    host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-    port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1}")"
-    dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
-    user="$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")"
-    pass="$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")"
+    host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+    port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1}")"
+    dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
+    user="$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")"
+    pass="$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")"
     PGPASSWORD="$pass" psql \
         -h "$host" -p "$port" \
         -U "$user" -d "$dbname" \
@@ -96,7 +100,7 @@ init_repo_db() {
     fi
     local output
     output=$({ [[ -n "$wp" ]] && printf '%s\n' "\\set writer_pass '${wp}'"
-               cat "${PGMON_HOME}/sql/init.sql"; } \
+               cat "${PGMONHUB_HOME}/sql/init.sql"; } \
              | PGPASSWORD="$pg_pass" psql \
                  -h "$REPO_HOST" -p "$REPO_PORT" \
                  -U "$pg_super" -d postgres \
@@ -107,12 +111,12 @@ init_repo_db() {
     local errors
     errors=$(echo "$output" | grep -i "^ERROR" || true)
 
-    if [[ $rc -eq 0 && -z "$errors" ]]; then
+    if [[ $rc -eq 0 && -z "$errors" ]] && { output=$(mig_apply "$pg_super" "$pg_pass" 2>&1) || { errors="ERROR:  ${output}"; false; }; }; then
         printf "  ${C_BGREEN}✔ 저장소 DB 초기화 완료${C_RESET}\n"
         return 0
     else
         printf "  ${C_BRED}✘ 초기화 실패${C_RESET}\n"
-        echo "$output" | grep -iE "^ERROR|^FATAL" | while IFS= read -r line; do
+        printf "%s\n" "${errors:-$output}" | while IFS= read -r line; do
             printf "  ${C_BRED}%s${C_RESET}\n" "$line"
         done
         return 1
@@ -122,7 +126,7 @@ init_repo_db() {
 # ── extension 설치 (대상 DB) ──────────────────────────────────
 install_extensions() {
     local idx=$1
-    local nickname="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
+    local nickname="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
     printf "\n  ${C_BCYAN}[%s]${C_RESET} extension 설치 확인...\n" "$nickname"
 
     local exts=("pg_stat_statements" "pg_buffercache" "pgstattuple")
@@ -162,7 +166,7 @@ install_extensions() {
 #  이미 role이 있으면 스킵. 생성한 role 정보는 conf에 저장.
 setup_target_db() {
     local idx=$1
-    local nick="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
+    local nick="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
 
     printf "\n  ${C_BCYAN}[%s]${C_RESET} 모니터링 role 설정\n" "$nick"
     printf "  ${C_DIM}타겟 DB에 pgmon_monitor role을 생성하고 권한을 부여합니다.${C_RESET}\n"
@@ -195,9 +199,9 @@ setup_target_db() {
         read -rs mon_pass; printf "\n"
         printf "\n"
 
-        local host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-        local port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")"
-        local dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
+        local host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+        local port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")"
+        local dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
 
         # superuser로 SQL 실행
         local sql_output
@@ -288,14 +292,14 @@ SQL
     elif [[ "$choice" == "2" ]]; then
         # ── 기존 유저 사용 모드 ────────────────────────────────
         printf "\n"
-        ui_prompt "사용할 모니터링 유저명" mon_user "$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")"
+        ui_prompt "사용할 모니터링 유저명" mon_user "$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")"
         printf "  ${C_BCYAN}패스워드${C_RESET}: "
         read -rs mon_pass; printf "\n"
         printf "\n"
 
-        local host="$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")"
-        local port="$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1:-5432}")"
-        local dbname="$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")"
+        local host="$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")"
+        local port="$(_k1="TARGET_${idx}_PORT"; echo "${!_k1:-5432}")"
+        local dbname="$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")"
 
         printf "  ${C_DIM}연결 확인 중...${C_RESET}"
         if test_connection "$host" "$port" "$dbname" "$mon_user" "$mon_pass"; then
@@ -383,11 +387,11 @@ input_target_db() {
 
     # 연결 테스트
     printf "\n  ${C_DIM}연결 테스트 중...${C_RESET}"
-    if test_connection "$(_pgmon_k1="TARGET_${idx}_HOST"; echo "${!_pgmon_k1}")" \
-                       "$(_pgmon_k1="TARGET_${idx}_PORT"; echo "${!_pgmon_k1}")" \
-                       "$(_pgmon_k1="TARGET_${idx}_DBNAME"; echo "${!_pgmon_k1}")" \
-                       "$(_pgmon_k1="TARGET_${idx}_USER"; echo "${!_pgmon_k1}")" \
-                       "$(_pgmon_k1="TARGET_${idx}_PASS"; echo "${!_pgmon_k1}")"; then
+    if test_connection "$(_k1="TARGET_${idx}_HOST"; echo "${!_k1}")" \
+                       "$(_k1="TARGET_${idx}_PORT"; echo "${!_k1}")" \
+                       "$(_k1="TARGET_${idx}_DBNAME"; echo "${!_k1}")" \
+                       "$(_k1="TARGET_${idx}_USER"; echo "${!_k1}")" \
+                       "$(_k1="TARGET_${idx}_PASS"; echo "${!_k1}")"; then
         printf "\r  ${C_BGREEN}✔ 연결 성공${C_RESET}                    \n"
         # 모니터링 role 세팅 (타겟 DB)
         setup_target_db "$idx"
@@ -404,7 +408,7 @@ input_target_db() {
 
 # ── 최초 실행 (conf 없음) ────────────────────────────────────
 init_first_run() {
-    ui_header "pgmon — 최초 설정" "모니터링 환경을 구성합니다"
+    ui_header "pgmonhub — 최초 설정" "모니터링 환경을 구성합니다"
 
     ui_section "1. 모니터링 저장소 DB 정보"
     printf "  ${C_DIM}(이 서버에 설치된 PostgreSQL 정보를 입력하세요)${C_RESET}\n\n"
@@ -459,13 +463,13 @@ init_first_run() {
 _sync_targets_to_repo() {
     for i in $(seq 1 "${TARGET_COUNT:-0}"); do
         local nick host port dbname user pass retention
-        nick="$(_pgmon_k1="TARGET_${i}_NICKNAME"; echo "${!_pgmon_k1}")"
-        host="$(_pgmon_k1="TARGET_${i}_HOST"; echo "${!_pgmon_k1}")"
-        port="$(_pgmon_k1="TARGET_${i}_PORT"; echo "${!_pgmon_k1}")"
-        dbname="$(_pgmon_k1="TARGET_${i}_DBNAME"; echo "${!_pgmon_k1}")"
-        user="$(_pgmon_k1="TARGET_${i}_USER"; echo "${!_pgmon_k1}")"
-        pass="$(_pgmon_k1="TARGET_${i}_PASS"; echo "${!_pgmon_k1}")"
-        retention="$(_pgmon_k1="TARGET_${i}_RETENTION"; echo "${!_pgmon_k1:-15}")"
+        nick="$(_k1="TARGET_${i}_NICKNAME"; echo "${!_k1}")"
+        host="$(_k1="TARGET_${i}_HOST"; echo "${!_k1}")"
+        port="$(_k1="TARGET_${i}_PORT"; echo "${!_k1}")"
+        dbname="$(_k1="TARGET_${i}_DBNAME"; echo "${!_k1}")"
+        user="$(_k1="TARGET_${i}_USER"; echo "${!_k1}")"
+        pass="$(_k1="TARGET_${i}_PASS"; echo "${!_k1}")"
+        retention="$(_k1="TARGET_${i}_RETENTION"; echo "${!_k1:-15}")"
 
         # [보안 — naturalTuna]
         #  - 대상 DB 비밀번호는 저장소 DB 에 저장하지 않음 (password=NULL). 수집기는 conf(0600) 에서 읽음
@@ -508,15 +512,15 @@ SYNCSQL
 # ── DB 수정 메뉴 ─────────────────────────────────────────────
 init_modify_menu() {
     while true; do
-        ui_header "pgmon — DB 관리" "등록된 DB를 관리합니다"
+        ui_header "pgmonhub — DB 관리" "등록된 DB를 관리합니다"
         ui_section "등록된 DB 목록"
         printf "\n"
 
         for i in $(seq 1 "${TARGET_COUNT:-0}"); do
             local nick host port
-            nick="$(_pgmon_k1="TARGET_${i}_NICKNAME"; echo "${!_pgmon_k1}")"
-            host="$(_pgmon_k1="TARGET_${i}_HOST"; echo "${!_pgmon_k1}")"
-            port="$(_pgmon_k1="TARGET_${i}_PORT"; echo "${!_pgmon_k1:-5432}")"
+            nick="$(_k1="TARGET_${i}_NICKNAME"; echo "${!_k1}")"
+            host="$(_k1="TARGET_${i}_HOST"; echo "${!_k1}")"
+            port="$(_k1="TARGET_${i}_PORT"; echo "${!_k1:-5432}")"
             printf "  ${C_BYELLOW}%2d)${C_RESET}  ${C_BWHITE}%-20s${C_RESET} %s:%s\n" \
                 "$i" "$nick" "$host" "$port"
         done
@@ -555,7 +559,7 @@ init_modify_menu() {
             d)
                 ui_prompt "삭제할 번호" sel ""
                 if [[ "$sel" =~ ^[0-9]+$ && $sel -le ${TARGET_COUNT:-0} ]]; then
-                    local nick="$(_pgmon_k1="TARGET_${sel}_NICKNAME"; echo "${!_pgmon_k1}")"
+                    local nick="$(_k1="TARGET_${sel}_NICKNAME"; echo "${!_k1}")"
                     if ui_confirm "[$nick] 을 삭제하시겠습니까?"; then
                         repo_psql -q -c \
                             "UPDATE pgmon.registered_db SET active=false WHERE nickname='${nick}'" 2>/dev/null
@@ -593,19 +597,19 @@ _remove_target_from_conf() {
 #  반환: 선택된 인덱스를 SELECTED_TARGET_IDX 에 설정
 select_target_db() {
     while true; do
-        ui_header "pgmon — DB 선택" "모니터링할 DB를 선택하세요"
+        ui_header "pgmonhub — DB 선택" "모니터링할 DB를 선택하세요"
 
         for i in $(seq 1 "${TARGET_COUNT:-0}"); do
             local nick host port
-            nick="$(_pgmon_k1="TARGET_${i}_NICKNAME"; echo "${!_pgmon_k1}")"
-            host="$(_pgmon_k1="TARGET_${i}_HOST"; echo "${!_pgmon_k1}")"
-            port="$(_pgmon_k1="TARGET_${i}_PORT"; echo "${!_pgmon_k1:-5432}")"
+            nick="$(_k1="TARGET_${i}_NICKNAME"; echo "${!_k1}")"
+            host="$(_k1="TARGET_${i}_HOST"; echo "${!_k1}")"
+            port="$(_k1="TARGET_${i}_PORT"; echo "${!_k1:-5432}")"
             # 연결 상태 간단 확인
             local status
-            if test_connection "$(_pgmon_k1="TARGET_${i}_HOST"; echo "${!_pgmon_k1}")" "$port" \
-                    "$(_pgmon_k1="TARGET_${i}_DBNAME"; echo "${!_pgmon_k1}")" \
-                    "$(_pgmon_k1="TARGET_${i}_USER"; echo "${!_pgmon_k1}")" \
-                    "$(_pgmon_k1="TARGET_${i}_PASS"; echo "${!_pgmon_k1}")" 2>/dev/null; then
+            if test_connection "$(_k1="TARGET_${i}_HOST"; echo "${!_k1}")" "$port" \
+                    "$(_k1="TARGET_${i}_DBNAME"; echo "${!_k1}")" \
+                    "$(_k1="TARGET_${i}_USER"; echo "${!_k1}")" \
+                    "$(_k1="TARGET_${i}_PASS"; echo "${!_k1}")" 2>/dev/null; then
                 status="${C_BGREEN}● 연결됨${C_RESET}"
             else
                 status="${C_BRED}✘ 연결 불가${C_RESET}"
@@ -615,7 +619,7 @@ select_target_db() {
         done
 
         printf "\n"
-        local menu_items=("m) DB 관리 (추가/수정/삭제)" "q) pgmon 종료")
+        local menu_items=("m) DB 관리 (추가/수정/삭제)" "q) pgmonhub 종료")
         ui_menu menu_items
 
         local sel
@@ -623,7 +627,7 @@ select_target_db() {
 
         case "${sel,,}" in
             q|"__ESC__")
-                printf "\n  ${C_DIM}pgmon을 종료합니다.${C_RESET}\n\n"
+                printf "\n  ${C_DIM}pgmonhub 를 종료합니다.${C_RESET}\n\n"
                 exit 0
                 ;;
             m) init_modify_menu ;;

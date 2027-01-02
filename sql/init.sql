@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: MIT
--- Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+-- Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 -- =============================================================
--- pgmon : 모니터링 저장소 DB 초기화 SQL
+-- pgmonhub : 모니터링 저장소 DB 초기화 SQL
 -- 실행 방법: psql -U postgres -d postgres -f init.sql
---           (pgmon 초기화 메뉴는 저장소 비번을 writer_pass 로 넘겨서 실행)
+--           (pgmonhub 초기화 메뉴는 저장소 비번을 writer_pass 로 넘겨서 실행)
 --
---  pgmon — Copyright (c) 2026 naturalTuna
---  https://github.com/naturalTuna/pgmon
+--  pgmonhub — Copyright (c) 2026 naturalTuna
+--  https://github.com/naturalTuna/pgmonhub
 --  여러 번 실행해도 안전(멱등). 기존 설치본에 다시 실행하면 저장돼 있던 대상 DB 비번만 지움
 -- =============================================================
 
@@ -18,7 +18,7 @@
 --     pgmon_reader : NOLOGIN  (읽기 전용 접속이 필요할 때만 직접 활성화:
 --                              ALTER ROLE pgmon_reader LOGIN PASSWORD '<새 비번>';)
 --     pgmon_writer : writer_pass 변수로 받은 비밀번호로 LOGIN
---                    pgmon 초기화 메뉴가 입력받은 "저장소 DB 패스워드"를 stdin 으로 넘김
+--                    pgmonhub 초기화 메뉴가 입력받은 "저장소 DB 패스워드"를 stdin 으로 넘김
 --                    (argv 로 넘기면 ps 에 보이므로 -v 대신 \set 줄을 스크립트 앞에 붙여서 전달)
 --                    writer_pass 없이 psql -f 로 직접 돌리면 NOLOGIN 으로 만들고 안내만 출력
 --   이미 있는 롤은 로그인 여부를 바꾸지 않음 (기존 설치본 동작 유지).
@@ -47,7 +47,7 @@ RESET log_statement;
 
 SELECT NOT rolcanlogin AS pgmon_writer_nologin FROM pg_roles WHERE rolname = 'pgmon_writer' \gset
 \if :pgmon_writer_nologin
-\echo '[pgmon] pgmon_writer 가 NOLOGIN 입니다. 사용하려면: ALTER ROLE pgmon_writer LOGIN PASSWORD ''<비밀번호>'';'
+\echo '[pgmonhub] pgmon_writer 가 NOLOGIN 입니다. 사용하려면: ALTER ROLE pgmon_writer LOGIN PASSWORD ''<비밀번호>'';'
 \endif
 
 -- -------------------------------------------------------
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS registered_db (
     port           INTEGER NOT NULL DEFAULT 5432,
     dbname         VARCHAR(64) NOT NULL,
     username       VARCHAR(64) NOT NULL,
-    password       VARCHAR(256),   -- 사용 안 함 (항상 NULL). 대상 DB 비번은 conf/pgmon.conf(0600)에만 저장
+    password       VARCHAR(256),   -- 사용 안 함 (항상 NULL). 대상 DB 비번은 conf/pgmonhub.conf(0600)에만 저장
     retention_days INTEGER NOT NULL DEFAULT 15,
     active         BOOLEAN NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -487,12 +487,26 @@ SELECT pgmon.maintain_partitions();
 \endif
 
 -- -------------------------------------------------------
+-- 스키마 버전 기록  (1.3.0 추가)
+--   sql/migrations/NNN_*.sql 중 적용한 것을 기록. 적용은 pgmonhub_ctl.sh upgrade (lib/migrate.sh)
+--   수집기 계정은 읽기만
+-- -------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_version (
+    version     INTEGER PRIMARY KEY,
+    name        VARCHAR(128) NOT NULL,
+    sha256      CHAR(64) NOT NULL,
+    app_version VARCHAR(32),
+    applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- -------------------------------------------------------
 -- 권한 부여
 -- -------------------------------------------------------
 GRANT USAGE ON SCHEMA pgmon TO pgmon_writer, pgmon_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgmon TO pgmon_writer;
 GRANT SELECT ON ALL TABLES IN SCHEMA pgmon TO pgmon_reader;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA pgmon TO pgmon_writer;
+REVOKE INSERT, UPDATE, DELETE ON pgmon.schema_version FROM pgmon_writer;
 
 ALTER DEFAULT PRIVILEGES IN SCHEMA pgmon
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pgmon_writer;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # lib/settings.sh  – 수집 주기 설정 화면
 # =============================================================
@@ -15,13 +15,13 @@ _repo_psql() {
 
 settings_run() {
     local idx=$1
-    local nick="$(_pgmon_k1="TARGET_${idx}_NICKNAME"; echo "${!_pgmon_k1}")"
+    local nick="$(_k1="TARGET_${idx}_NICKNAME"; echo "${!_k1}")"
     local db_id
     db_id=$(_repo_psql "SELECT db_id FROM pgmon.registered_db WHERE nickname='${nick}'")
-    local retention="$(_pgmon_k1="TARGET_${idx}_RETENTION"; echo "${!_pgmon_k1:-15}")"
+    local retention="$(_k1="TARGET_${idx}_RETENTION"; echo "${!_k1:-15}")"
 
     while true; do
-        ui_header "pgmon — Settings  [${nick}]" \
+        ui_header "pgmonhub — Settings  [${nick}]" \
             "[e] 항목 수정  [r] retention 변경  [q] 뒤로"
 
         ui_section "메트릭 수집 주기"
@@ -50,14 +50,14 @@ ORDER BY metric_name")
         ui_section "Collector 상태"
         local collector_pid
         if collector_pid=$(cc_pid "$nick"); then
-            printf "  ${C_BGREEN}● 실행 중  (PID: %s)${C_RESET}  ${C_DIM}pgmon 을 종료해도 계속 수집${C_RESET}\n" "$collector_pid"
+            printf "  ${C_BGREEN}● 실행 중  (PID: %s)${C_RESET}  ${C_DIM}pgmonhub 를 종료해도 계속 수집${C_RESET}\n" "$collector_pid"
         else
             printf "  ${C_BYELLOW}⚠ Collector 미실행${C_RESET}\n"
         fi
-        if crontab -l 2>/dev/null | grep -qF "pgmon_ctl.sh watchdog"; then
+        if crontab -l 2>/dev/null | grep -qE "pgmon(hub)?_ctl\.sh watchdog"; then
             printf "  ${C_DIM}상시 유지: crontab 등록됨 (재부팅 자동 시작 + 5분 watchdog)${C_RESET}\n"
         else
-            printf "  ${C_DIM}상시 유지: 미등록 — bash %s/pgmon_ctl.sh cron-install${C_RESET}\n" "${PGMON_HOME}"
+            printf "  ${C_DIM}상시 유지: 미등록 — bash %s/pgmonhub_ctl.sh cron-install${C_RESET}\n" "${PGMONHUB_HOME}"
         fi
 
         ui_footer

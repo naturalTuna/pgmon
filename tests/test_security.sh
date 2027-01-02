@@ -1,10 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
-# pgmon 보안 / 성능 수정 검증 테스트
-#   pgmon — Copyright (c) 2026 naturalTuna
-#   https://github.com/naturalTuna/pgmon
+# pgmonhub 보안 / 성능 수정 검증 테스트
+#   pgmonhub — Copyright (c) 2026 naturalTuna
+#   https://github.com/naturalTuna/pgmonhub
 #
 #  확인하는 것
 #   1. 신규 설치: 기본 비밀번호 없음 (owner/reader NOLOGIN, writer = 입력한 비번), snap_* 일 단위 파티션
@@ -13,19 +13,19 @@
 #   3. 보관기간: 오래된 날짜 파티션 DROP
 #   4. 기존 설치본에 새 init.sql 재실행: 오류 없음, 저장돼 있던 대상 비번 삭제, 테이블 구조 유지
 #
-#  ⚠ 테스트용 PG 에서만 실행 (pgmon / tgt DB 와 pgmon_* / mon 역할을 만들고 지움)
-#     pgmon DB 가 이미 있으면 중단 (PGMON_TEST_FORCE=1 로 무시)
-#  사용: PGPASSWORD=<superuser 비번> bash tests/test_pgmon_security.sh
+#  ⚠ 테스트용 PG 에서만 실행 (pgmonhub / tgt DB 와 pgmon_* / mon 역할을 만들고 지움)
+#     pgmon DB 가 이미 있으면 중단 (PGMONHUB_TEST_FORCE=1 로 무시)
+#  사용: PGPASSWORD=<superuser 비번> bash tests/test_security.sh
 #        (TCP 127.0.0.1:5432, superuser=postgres. PGHOST/PGPORT/PGSUPER 로 변경)
 # =============================================================
 set -uo pipefail
-SRC="$(cd "$(dirname "$0")/.." && pwd)"   # pgmon 루트 (레포 / 릴리스 / 번들 어디서든 동일)
+SRC="$(cd "$(dirname "$0")/.." && pwd)"   # pgmonhub 루트 (레포 / 릴리스 / 번들 어디서든 동일)
 H=${PGHOST:-127.0.0.1}; export PGHOST=$H PGPORT=${PGPORT:-5432}
 : "${PGPASSWORD:?superuser 비밀번호를 PGPASSWORD 로 지정}"
 pass=0; fail=0; ok(){ echo "  [PASS] $1"; pass=$((pass+1)); }; bad(){ echo "  [FAIL] $1"; fail=$((fail+1)); }
 SU="psql -XAt -U ${PGSUPER:-postgres} -h $H"
-if [[ "$($SU -d postgres -c "select count(*) from pg_database where datname='pgmon'")" != 0 && "${PGMON_TEST_FORCE:-0}" != 1 ]]; then
-    echo "pgmon DB 가 이미 있습니다. 운영 저장소일 수 있어 중단합니다 (테스트 서버면 PGMON_TEST_FORCE=1)"; exit 2
+if [[ "$($SU -d postgres -c "select count(*) from pg_database where datname='pgmon'")" != 0 && "${PGMONHUB_TEST_FORCE:-0}" != 1 ]]; then
+    echo "pgmon DB 가 이미 있습니다. 운영 저장소일 수 있어 중단합니다 (테스트 서버면 PGMONHUB_TEST_FORCE=1)"; exit 2
 fi
 reset_all(){ $SU -d postgres -qc "drop database if exists pgmon" -c "drop database if exists tgt" \
    -c "drop role if exists pgmon_owner" -c "drop role if exists pgmon_writer" -c "drop role if exists pgmon_reader" 2>/dev/null; }
@@ -53,7 +53,7 @@ $SU -d tgt -qc "create table public.\"x',null,null,null,0,0,null,0,0,1>0);drop t
    -c "create table \"pipe|name\"(a int); insert into \"pipe|name\" select g from generate_series(1,2000) g; delete from \"pipe|name\" where a%2=0; create index on \"pipe|name\"(a);" \
    -c "create role \"bad'user\" login password 'x'"
 $SU -d tgt -qc "analyze"; sleep 1
-cat > "$W/conf/pgmon.conf" <<CONF
+cat > "$W/conf/pgmonhub.conf" <<CONF
 REPO_HOST=$H
 REPO_PORT=$PGPORT
 REPO_DBNAME=pgmon
@@ -69,14 +69,14 @@ TARGET_1_PASS=monpw
 TARGET_1_RETENTION=15
 CONF
 # registered_db 동기화 (init.sh 의 함수를 그대로 사용)
-( export PGMON_HOME=$W; source "$W/conf/pgmon.conf"; C_DIM="" C_RESET=""; export C_DIM C_RESET; source "$W/lib/init.sh" 2>/dev/null; _sync_targets_to_repo )
+( export PGMONHUB_HOME=$W; source "$W/conf/pgmonhub.conf"; C_DIM="" C_RESET=""; export C_DIM C_RESET; source "$W/lib/init.sh" 2>/dev/null; _sync_targets_to_repo )
 [[ "$($SU -d pgmon -c "select nickname || '/' || coalesce(password,'NULL') from pgmon.registered_db")" == "t'1/NULL" ]] && ok "따옴표 닉네임 등록 + 비번 저장 안 함" || bad "registered_db: $($SU -d pgmon -c 'table pgmon.registered_db')"
 # 잠금 대기 세션 만들기 (lock 수집용)
 ( $SU -d tgt -c "begin; lock table \"pipe|name\"; select pg_sleep(40); commit" >/dev/null 2>&1 & )
 sleep 1
 ( PGPASSWORD="x" psql -XAt -h $H -U "bad'user" -d tgt -c "select count(*) from \"pipe|name\"" >/dev/null 2>&1 & )
 sleep 1
-( cd "$W" && PGMON_HOME=$W timeout 25 bash collector/collect.sh 1 > "$W/collect.log" 2>&1 )
+( cd "$W" && PGMONHUB_HOME=$W timeout 25 bash collector/collect.sh 1 > "$W/collect.log" 2>&1 )
 cat "$W/collect.log" | grep -v "수집 데몬" | head -5
 [[ "$($SU -d pgmon -c "select to_regclass('pgmon.registered_db') is not null")" == t ]] && ok "주입 실패: pgmon.registered_db 그대로" || bad "주입 성공: registered_db 삭제됨"
 c=$($SU -d pgmon -c "select count(*) from pgmon.snap_vacuum where tablename like 'x'',null%'")
@@ -86,7 +86,7 @@ c=$($SU -d pgmon -c "select count(*) from pgmon.snap_vacuum where schemaname='pu
 [[ "$($SU -d pgmon -c "select count(*) from pgmon.snap_table")" == 0 ]] && ok "잠금 중: object 수집만 lock_timeout 으로 건너뜀 (멈추지 않음)" || bad "잠금 중 object 수집됨?"
 $SU -d tgt -qc "select pg_terminate_backend(pid) from pg_stat_activity where query like 'begin; lock table%'"; sleep 1
 $SU -d pgmon -qc "delete from pgmon.collection_config where metric_name <> 'object'"
-( cd "$W" && PGMON_HOME=$W timeout 8 bash collector/collect.sh 1 >> "$W/collect.log" 2>&1 )
+( cd "$W" && PGMONHUB_HOME=$W timeout 8 bash collector/collect.sh 1 >> "$W/collect.log" 2>&1 )
 for t in snap_server_info snap_session snap_table snap_index snap_lock; do
   c=$($SU -d pgmon -c "select count(*) from pgmon.$t"); [[ "$c" -gt 0 ]] && ok "$t 수집 ($c행)" || bad "$t 비어 있음"
 done

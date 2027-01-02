@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmon
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgmonhub
 # =============================================================
 # collector/collect.sh  – 백그라운드 수집 데몬
 # 사용법: collect.sh <TARGET_IDX>
 #
-#  pgmon — Copyright (c) 2026 naturalTuna
-#  https://github.com/naturalTuna/pgmon
+#  pgmonhub — Copyright (c) 2026 naturalTuna
+#  https://github.com/naturalTuna/pgmonhub
 #
 # [보안 원칙 — naturalTuna]
 #  대상 DB 에서 읽어 온 값(테이블명, 유저명, 쿼리 문자열, 버전 문자열 …)은
@@ -19,27 +19,30 @@
 #      _b  불리언  : t/f 외에는 NULL
 # =============================================================
 # set -e 사용하지 않음: 대상 DB 일시 장애/쿼리 실패 한 번에 데몬 전체가
-# 조용히 죽지 않도록 한다 (pgmon.sh 와 동일 정책)
+# 조용히 죽지 않도록 한다 (pgmonhub.sh 와 동일 정책)
 set -uo pipefail
 
 TARGET_IDX="${1:?TARGET_IDX 필요}"
-PGMON_HOME="${PGMON_HOME:-$(cd "$(dirname "$0")/.." && pwd)}"
-source "${PGMON_HOME}/conf/pgmon.conf"
+PGMONHUB_HOME="${PGMONHUB_HOME:-${PGMON_HOME:-$(cd "$(dirname "$0")/.." && pwd)}}"
+# shellcheck source=../lib/compat.sh
+source "${PGMONHUB_HOME}/lib/compat.sh"
+# shellcheck source=/dev/null
+source "$(hub_conf_file)"
 
 # ── psql helpers ─────────────────────────────────────────────
 # 대상 DB 조회. 필드 구분자는 '|' 대신 0x1F(Unit Separator)
 #   테이블명/유저명/앱이름에 '|' 가 들어가도 컬럼이 밀리지 않게 (naturalTuna)
 FS=$'\x1f'
 _tpsql() {
-    local host="$(_pgmon_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_pgmon_k1}")"
-    local port="$(_pgmon_k1="TARGET_${TARGET_IDX}_PORT"; echo "${!_pgmon_k1:-5432}")"
-    local dbname="$(_pgmon_k1="TARGET_${TARGET_IDX}_DBNAME"; echo "${!_pgmon_k1}")"
-    local user="$(_pgmon_k1="TARGET_${TARGET_IDX}_USER"; echo "${!_pgmon_k1}")"
-    local pass="$(_pgmon_k1="TARGET_${TARGET_IDX}_PASS"; echo "${!_pgmon_k1}")"
+    local host="$(_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_k1}")"
+    local port="$(_k1="TARGET_${TARGET_IDX}_PORT"; echo "${!_k1:-5432}")"
+    local dbname="$(_k1="TARGET_${TARGET_IDX}_DBNAME"; echo "${!_k1}")"
+    local user="$(_k1="TARGET_${TARGET_IDX}_USER"; echo "${!_k1}")"
+    local pass="$(_k1="TARGET_${TARGET_IDX}_PASS"; echo "${!_k1}")"
     # [안정성 — naturalTuna] 대상 DB 에 ACCESS EXCLUSIVE 잠금(ALTER/VACUUM FULL/LOCK TABLE 등)이
     #   걸려 있으면 pg_total_relation_size 같은 조회가 타임아웃 없이 무한 대기 → 수집 루프 전체가 멈췄음
     #   → 잠금은 3초, 쿼리는 30초 넘으면 그 회차 수집만 실패하고 다음 메트릭으로 진행
-    PGOPTIONS="-c lock_timeout=${PGMON_LOCK_TIMEOUT:-3s} -c statement_timeout=${PGMON_STMT_TIMEOUT:-30s}" \
+    PGOPTIONS="-c lock_timeout=${PGMONHUB_LOCK_TIMEOUT} -c statement_timeout=${PGMONHUB_STMT_TIMEOUT}" \
     PGPASSWORD="$pass" psql -h "$host" -p "$port" \
         -U "$user" -d "$dbname" -At -F "$FS" -c "$1" 2>/dev/null
 }
@@ -69,7 +72,7 @@ _n() {
 _b() { case "$1" in t|true) printf 'true' ;; f|false) printf 'false' ;; *) printf 'NULL' ;; esac; }
 
 # DB ID 조회 (닉네임도 이스케이프 — conf 값이지만 따옴표가 들어가도 깨지지 않게)
-NICK="$(_pgmon_k1="TARGET_${TARGET_IDX}_NICKNAME"; echo "${!_pgmon_k1}")"
+NICK="$(_k1="TARGET_${TARGET_IDX}_NICKNAME"; echo "${!_k1}")"
 DB_ID=$(_rpsql "SELECT db_id FROM pgmon.registered_db WHERE nickname=$(_q "$NICK")")
 : "${DB_ID:?DB_ID 조회 실패 — nickname=${NICK}}"
 [[ "$DB_ID" =~ ^[0-9]+$ ]] || { echo "DB_ID 형식 오류: $DB_ID" >&2; exit 1; }
@@ -77,8 +80,8 @@ DB_ID=$(_rpsql "SELECT db_id FROM pgmon.registered_db WHERE nickname=$(_q "$NICK
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [collector:${NICK}] $*"; }
 
 # ── 같은 DB collector 중복 실행 방지 (flock) ─────────────────
-mkdir -p "${PGMON_HOME}/conf/run"
-exec 9> "${PGMON_HOME}/conf/run/collector_${NICK}.lock"
+mkdir -p "${PGMONHUB_HOME}/conf/run"
+exec 9> "${PGMONHUB_HOME}/conf/run/collector_${NICK}.lock"
 if ! flock -n 9; then
     log "이미 실행 중인 collector 가 있어 종료합니다"
     exit 0
@@ -86,7 +89,7 @@ fi
 
 # ── 알림 발송 (conf/notify.conf) ─────────────────────────────
 # shellcheck source=../lib/notify.sh
-source "${PGMON_HOME}/lib/notify.sh"
+source "${PGMONHUB_HOME}/lib/notify.sh"
 
 # ── 수집 주기 조회 (캐시) ─────────────────────────────────────
 # [성능 — naturalTuna]
@@ -123,7 +126,7 @@ for m in dashboard session statement vacuum object lock replication; do
 done
 
 # ── OS 메트릭 (대상 DB 서버 기준: DB의 /proc 읽기 → 실패 시 SSH) ──
-source "${PGMON_HOME}/lib/osmetrics.sh"
+source "${PGMONHUB_HOME}/lib/osmetrics.sh"
 
 # ── Dashboard / Server Info 수집 ─────────────────────────────
 collect_dashboard() {
@@ -173,7 +176,7 @@ INSERT INTO pgmon.snap_server_info (
     disk_read_kbs, disk_write_kbs
 ) VALUES (
     ${DB_ID},
-    $(_q "$pg_version"), $(_q "$hostname"), $(_q "$(_pgmon_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_pgmon_k1}")"),
+    $(_q "$pg_version"), $(_q "$hostname"), $(_q "$(_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_k1}")"),
     $(_q "$ha_role"), $(_n "${wal_bytes:-0}"),
     $(_n "${tot_sess:-0}"), $(_n "${act:-0}"), $(_n "${idle:-0}"),
     $(_n "${itx:-0}"), $(_n "${long_s:-0}"), $(_n "${long_sql:-0}"),
@@ -468,7 +471,7 @@ VALUES ${vals}" || log "snap_index INSERT 실패"; }
 #    → 오래된 날짜는 파티션 통째로 DROP (DELETE 가 남기던 dead tuple / WAL / vacuum 부담 없음)
 #    → pgmon.maintain_partitions() 가 앞으로 쓸 파티션 생성 + 보관기간 지난 파티션 삭제
 #       (가장 긴 보관기간 기준. 그보다 짧은 보관기간의 DB 만 아래 DELETE 로 추가 정리)
-#  기존 설치본(일반 테이블)은 예전처럼 DELETE — 파티션으로 바꾸려면 docs/pgmon_가이드.txt 참고
+#  기존 설치본(일반 테이블)은 예전처럼 DELETE — 파티션으로 바꾸려면 docs/pgmonhub_가이드.txt 참고
 purge_old_data() {
     local retention maxret
     retention=$(_rpsql "
@@ -628,6 +631,12 @@ VALUES
 # ── 메인 루프 ─────────────────────────────────────────────────
 
 log "수집 데몬 시작 (DB_ID=${DB_ID})"
+# 저장소 스키마가 프로그램보다 오래됐으면 알림만 (수집은 계속)
+# shellcheck source=../lib/migrate.sh
+source "${PGMONHUB_HOME}/lib/migrate.sh"
+SCHEMA_CUR=$(mig_current "$REPO_USER" "$REPO_PASS"); SCHEMA_NEED=$(mig_latest)
+[[ -n "$SCHEMA_CUR" && "$SCHEMA_CUR" -lt "${SCHEMA_NEED:-0}" ]] \
+    && log "저장소 스키마 버전 ${SCHEMA_CUR} < 필요 ${SCHEMA_NEED} — bash pgmonhub_ctl.sh upgrade 를 실행하세요"
 trap 'log "수집 데몬 종료"; exit 0' SIGTERM SIGINT
 
 PURGE_LAST=0
