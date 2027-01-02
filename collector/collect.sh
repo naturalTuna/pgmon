@@ -33,7 +33,9 @@ source "$(hub_conf_file)"
 # 대상 DB 조회. 필드 구분자는 '|' 대신 0x1F(Unit Separator)
 #   테이블명/유저명/앱이름에 '|' 가 들어가도 컬럼이 밀리지 않게 (naturalTuna)
 FS=$'\x1f'
-_tpsql() {
+# _tpsql_err 는 오류 문장까지 돌려줌 (접속 확인, 세션 종료처럼 이유를 알려야 할 때)
+_tpsql() { _tpsql_err "$1" 2>/dev/null; }
+_tpsql_err() {
     local host="$(_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_k1}")"
     local port="$(_k1="TARGET_${TARGET_IDX}_PORT"; echo "${!_k1:-5432}")"
     local dbname="$(_k1="TARGET_${TARGET_IDX}_DBNAME"; echo "${!_k1}")"
@@ -44,7 +46,7 @@ _tpsql() {
     #   → 잠금은 3초, 쿼리는 30초 넘으면 그 회차 수집만 실패하고 다음 메트릭으로 진행
     PGOPTIONS="-c lock_timeout=${PGMONHUB_LOCK_TIMEOUT} -c statement_timeout=${PGMONHUB_STMT_TIMEOUT}" \
     PGPASSWORD="$pass" psql -h "$host" -p "$port" \
-        -U "$user" -d "$dbname" -At -F "$FS" -c "$1" 2>/dev/null 9>&-
+        -U "$user" -d "$dbname" -XAt -F "$FS" -c "$1" 9>&-
 }
 
 _rpsql() {
@@ -113,6 +115,7 @@ WHERE db_id=${DB_ID}") || return 0          # 저장소 일시 장애면 이전 
         # enabled=false 면 0 → 메인 루프에서 수집 생략
         if [[ "$ena" == "f" ]]; then INTERVAL[$metric]=0; else INTERVAL[$metric]=${sec:-60}; fi
     done <<< "$rows"
+    ALLOW_KILL=$(_rpsql "SELECT allow_session_kill FROM pgmon.registered_db WHERE db_id=${DB_ID}") || ALLOW_KILL=f
     INTERVAL_LOADED=$(date +%s)
 }
 get_interval() {
@@ -130,8 +133,68 @@ done
 # ── OS 메트릭 (대상 DB 서버 기준: DB의 /proc 읽기 → 실패 시 SSH) ──
 source "${PGMONHUB_HOME}/lib/osmetrics.sh"
 
+# ── 대상 DB 접속 확인 ─────────────────────────────────────────
+DOWN_SINCE=0                                 # 접속이 안 되기 시작한 시각. 0 이면 정상
+DOWN_MSG=""
+probe_target() {
+    local out
+    if out=$(_tpsql_err "SELECT 1" 2>&1) && [[ "$out" == 1 ]]; then
+        (( DOWN_SINCE > 0 )) && log "대상 DB 접속 복구 ($(( $(date +%s) - DOWN_SINCE ))초)"
+        DOWN_SINCE=0; DOWN_MSG=""; return 0
+    fi
+    out="${out//[$'\n\t']/ }"; out="${out#psql: error: }"; DOWN_MSG="접속 실패: ${out:0:300}"
+    (( DOWN_SINCE > 0 )) || { DOWN_SINCE=$NOW; log "대상 DB ${DOWN_MSG}"; }
+    return 1
+}
+
+# ── 웹에서 요청한 세션 종료 ───────────────────────────────────
+#  PID 는 다시 쓰이므로 요청할 때 본 세션과 유저, 쿼리, 쿼리 시작 시각(±5초)이 모두 같을 때만 실행
+#  60초 넘게 밀린 요청은 실행하지 않음 (수집기가 멈췄다 살아나서 뒤늦게 끊는 것 방지)
+ALLOW_KILL=f
+run_actions() {
+    [[ "$ALLOW_KILL" == t ]] || return 0
+    local rows id kind pid umd qmd age fn out st res
+    rows=$(_rpsql "
+WITH e AS (
+  UPDATE pgmon.session_action SET status='expired', done_at=now()
+   WHERE db_id=${DB_ID} AND status='pending' AND requested_at < now() - interval '60 seconds'
+), c AS (
+  UPDATE pgmon.session_action a SET status='running' FROM pgmon.registered_db r
+   WHERE a.db_id=${DB_ID} AND r.db_id=a.db_id AND r.allow_session_kill AND a.status='pending'
+     AND a.requested_at >= now() - interval '60 seconds'
+  RETURNING a.action_id, a.kind, a.pid, md5(convert_to(coalesce(a.usename,''),'UTF8')) u, md5(convert_to(coalesce(a.query,''),'UTF8')) q,
+            a.query_age_sec + extract(epoch FROM now() - a.seen_at) age
+) SELECT action_id, kind, pid, u, q, coalesce(age::numeric(14,1)::text,'NULL') FROM c ORDER BY action_id")
+    while IFS='|' read -r id kind pid umd qmd age; do
+        [[ "$id" =~ ^[0-9]+$ && "$pid" =~ ^[0-9]+$ && "$umd$qmd" =~ ^[0-9a-f]{64}$ && "$age" =~ ^(NULL|-?[0-9.]+)$ ]] || continue
+        case "$kind" in cancel) fn=pg_cancel_backend ;; terminate) fn=pg_terminate_backend ;; *) continue ;; esac
+        out=$(_tpsql_err "
+WITH s AS (
+  SELECT pid FROM pg_stat_activity
+   WHERE pid=${pid} AND backend_type='client backend'
+     AND md5(convert_to(coalesce(usename,''),'UTF8'))='${umd}'
+     AND md5(convert_to(coalesce(${SESSION_QUERY},''),'UTF8'))='${qmd}'
+     AND coalesce(abs(extract(epoch FROM clock_timestamp()-query_start) - (${age})) < 5, query_start IS NULL AND (${age}) IS NULL)
+) SELECT coalesce((SELECT ${fn}(pid)::text FROM s), 'gone')" 2>&1)
+        case "$out" in
+            true) st=done; res="" ;;
+            gone) st=gone; res="" ;;
+            *)    st=failed; res="${out//$'\n'/ }"; res="${res:0:300}" ;;
+        esac
+        _rpsql_exec "UPDATE pgmon.session_action SET status='${st}', result=$(_q "$res"), done_at=now() WHERE action_id=${id}"
+        log "웹 요청 #${id}: ${kind} PID ${pid} → ${st} ${res}"
+    done <<< "$rows"
+}
+
+# 접속이 안 될 때는 값을 모으지 않고 "접속 실패" 표시 행만 남김 (pg_version 이 빈 행)
+insert_down_row() {
+    _rpsql_exec "INSERT INTO pgmon.snap_server_info (db_id, pg_version, hostname, server_ip, ha_role)
+VALUES (${DB_ID}, '', '', $(_q "$(_k1="TARGET_${TARGET_IDX}_HOST"; echo "${!_k1}")"), NULL)"
+}
+
 # ── Dashboard / Server Info 수집 ─────────────────────────────
 collect_dashboard() {
+    (( DOWN_SINCE > 0 )) && { insert_down_row; return; }
     os_collect "${TARGET_IDX}" || log "OS 지표 수집 실패 (pg_read_server_files 권한 / SSH 키 확인)"
 
     local pg_version hostname ha_role is_recovery
@@ -162,6 +225,8 @@ SELECT
     count(*) FILTER (WHERE query ILIKE '%vacuum%' AND state='active')
 FROM pg_stat_activity" | tr "$FS" ' '
     )
+    # 모으는 도중에 끊긴 경우. 빈 값을 0 으로 저장하면 그래프와 알림이 틀어짐
+    [[ -z "${tot_sess:-}" || -z "$pg_version" ]] && ! probe_target && { insert_down_row; return; }
 
     dead=$(_tpsql "
 SELECT coalesce(sum(n_dead_tup),0) FROM pg_stat_user_tables")
@@ -190,6 +255,8 @@ INSERT INTO pgmon.snap_server_info (
 }
 
 # ── Session 수집 ──────────────────────────────────────────────
+# 저장할 때와 세션 종료 전에 비교할 때 같은 식을 써야 함
+SESSION_QUERY="replace(left(regexp_replace(query,E'[ \\t\\n]+',' ','g'),500),'|','¦')"
 collect_session() {
     local rows
     rows=$(_tpsql "
@@ -197,7 +264,7 @@ SELECT
     pid, usename, replace(application_name,'|','¦'), client_addr,
     state, wait_event_type, wait_event,
     extract(epoch from now()-query_start)::int,
-    replace(left(regexp_replace(query,E'[ \\t\\n]+',' ','g'),500),'|','¦'),
+    ${SESSION_QUERY},
     backend_type
 FROM pg_stat_activity
 WHERE backend_type='client backend'")
@@ -502,10 +569,20 @@ WHERE db_id=${DB_ID}
 DELETE FROM pgmon.alert_history
 WHERE db_id=${DB_ID}
   AND fired_at < now() - interval '${retention} days'" 2>/dev/null || true
+    _rpsql_exec "
+DELETE FROM pgmon.session_action
+WHERE db_id=${DB_ID}
+  AND requested_at < now() - interval '${retention} days'" 2>/dev/null || true
 }
 
 # ── Alert 체크 및 기록 ────────────────────────────────────────
 check_alerts() {
+    # 접속이 안 되는 동안에는 다른 항목을 판단하지 않음 (값이 없는 것이지 나아진 것이 아님)
+    if (( DOWN_SINCE > 0 )); then
+        _check_metric "db_down_sec" "$(( $(date +%s) - DOWN_SINCE ))" "$DOWN_MSG"
+        return
+    fi
+    _check_metric "db_down_sec" 0
     # 최신 snap에서 값 가져오기
     local snap
     snap=$(_rpsql "
@@ -513,7 +590,7 @@ SELECT
     cpu_usage_pct, mem_usage_pct, swap_usage_pct,
     lock_count, idle_in_tx_sessions, long_sessions
 FROM pgmon.snap_server_info
-WHERE db_id=${DB_ID}
+WHERE db_id=${DB_ID} AND pg_version <> ''
 ORDER BY collected_at DESC LIMIT 1")
 
     [[ -z "$snap" ]] && return
@@ -650,10 +727,20 @@ while true; do
     # 수집 주기 캐시 갱신 (INTERVAL_CACHE_SEC 마다 1회 조회)
     (( NOW - INTERVAL_LOADED >= INTERVAL_CACHE_SEC )) && load_intervals
 
+    # 접속 확인: 평소 15초마다, 안 되는 동안은 매번. 안 되면 수집은 표시 행만 남기고 건너뜀
+    if (( DOWN_SINCE > 0 || NOW - ${LAST_RUN[probe]:-0} >= 15 )); then
+        LAST_RUN[probe]=$NOW
+        was=$DOWN_SINCE; probe_target
+        # 끊기거나 복구된 순간을 화면과 알림에 바로 반영
+        (( (was > 0) != (DOWN_SINCE > 0) )) && { LAST_RUN[dashboard]=0; LAST_RUN[alert_check]=0; }
+    fi
+    run_actions
+
     # 각 메트릭별 수집 주기 체크
     for metric in dashboard session statement vacuum object lock replication; do
         local_interval=$(get_interval "$metric")
         [[ "${local_interval}" -le 0 ]] && continue
+        (( DOWN_SINCE > 0 )) && [[ "$metric" != dashboard ]] && continue
         elapsed=$(( NOW - ${LAST_RUN[$metric]:-0} ))
         if [[ $elapsed -ge $local_interval ]]; then
             case "$metric" in
@@ -670,7 +757,7 @@ while true; do
     done
 
     # Alert 체크 (30초마다)
-    if [[ $(( NOW - ${LAST_RUN[alert_check]:-0} )) -ge 30 ]]; then
+    if [[ $(( NOW - ${LAST_RUN[alert_check]:-0} )) -ge $(( DOWN_SINCE > 0 ? 5 : 30 )) ]]; then
         check_alerts
         LAST_RUN[alert_check]=$NOW
     fi

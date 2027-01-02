@@ -64,11 +64,11 @@ C
               insert into pgmon.alert_history(db_id,metric_name,severity,message) values (1,'manual_test','WARN','old alert')" >/dev/null
     bash "$1/pgmon_ctl.sh" start all >/dev/null
     for _ in $(seq 30); do [[ "$(sq pgmon "select count(*) > 0 from pgmon.snap_server_info")" == t ]] && break; sleep 1; done; }
-# $1 시각까지의 모든 데이터 지문 (새로 추가된 schema_version 은 제외)
+# $1 시각까지의 모든 데이터 지문 (버전을 올리며 새로 생기는 것은 제외: schema_version, 003 의 allow_session_kill 컬럼과 db_down_sec 임계값)
 fp(){ local t c out=""
     for t in registered_db collection_config alert_config alert_history snap_server_info snap_session snap_statement snap_vacuum snap_lock snap_table snap_index snap_replication snap_repl_slot; do
-        c=true; [[ $t == snap_* ]] && c="collected_at <= '$1'"; [[ $t == alert_history ]] && c="fired_at <= '$1' and message='old alert'"
-        out+="$t=$(sq pgmon "select count(*)||':'||coalesce(md5(string_agg(x::text, '|' order by x::text)),'-') from pgmon.$t x where $c") "
+        c=true; [[ $t == snap_* ]] && c="collected_at <= '$1'"; [[ $t == alert_history ]] && c="fired_at <= '$1' and message='old alert'"; [[ $t == alert_config ]] && c="metric_name <> 'db_down_sec'"
+        out+="$t=$(sq pgmon "select count(*)||':'||coalesce(md5(string_agg((to_jsonb(x) - 'allow_session_kill')::text, '|' order by (to_jsonb(x) - 'allow_session_kill')::text)),'-') from pgmon.$t x where $c") "
     done; echo "$out"; }
 running(){ [[ -f "$1/conf/run/collector_db1.pid" ]] && kill -0 "$(cat "$1/conf/run/collector_db1.pid")" 2>/dev/null; }
 grows(){ local a; a=$(sq pgmon "select now()"); for _ in $(seq 25); do sleep 1; [[ "$(sq pgmon "select count(*)>0 from pgmon.snap_server_info where collected_at > '$a'")" == t ]] && return 0; done; return 1; }

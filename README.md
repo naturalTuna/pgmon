@@ -91,6 +91,7 @@ notify_alert <FIRED|RESOLVED> <DB 닉네임> <WARN|CRIT> <메트릭> <값> <임�
 ```bash
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=...
 bash tests/test_inputs.sh      # 입력값 / webhook
+bash tests/test_collector.sh   # 접속 실패 알림, 세션 종료 요청
 bash tests/test_server.sh      # 웹 서버: 권한, 로그인, 인증서 (Go 필요)
 bash tests/test_upgrade.sh     # 1.2.0 설치본을 새 버전으로 올리기
 bash tests/test_security.sh    # 신규 설치, 수집기 SQL 삽입, 파티션, 업그레이드

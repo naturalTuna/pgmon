@@ -104,27 +104,33 @@
     for (let i = 0; i < o.length; i++) if (o[i] != null) { if (last >= 0 && i - last > 1 && t[i] - t[last] <= gap) o.fill(undefined, last + 1, i); last = i; }
     return o;
   }
-  function draw(box, t, series, events, gap) {
-    series = series.map(s => ({ name: s.name, v: bridge(t, s.v, gap) }));
+  // series: {name, v, dash(지난 기간), c(색 번호)}. opt.stack 이면 쌓은 막대, opt.sess 는 누른 시각의 세션으로 갈 곳들
+  function draw(box, t, series, events, gap, opt = {}) {
+    const raw = series.map(s => s.v), col = k => series[k].c ?? k % 8 + 1;
+    // 쌓은 막대: 위층부터 누적값으로 그리면 아래층이 덮어서 쌓인 것처럼 보임
+    if (opt.stack) { series = series.map((s, k) => ({ ...s, c: k % 8 + 1, k, v: s.v.map((v, i) => v == null ? null : raw.slice(0, k + 1).reduce((a, r) => a + (r[i] || 0), 0)) })).reverse(); }
+    else series = series.map((s, k) => ({ ...s, k, v: bridge(t, s.v, gap) }));
     const unit = box.dataset.unit, has = series.some(s => s.v.some(v => v != null));
     const data = [t, ...series.map(s => s.v)];
     const old = all.find(c => c.box === box);
-    if (old && has && old.n === series.length) { old.ev = events; old.u.setData(data); return; }
+    if (old && has && old.n === series.length) { if (old.pin) return; old.ev = events; old.raw = raw; old.u.setData(data); return; }
     if (old) { old.u.destroy(); all.splice(all.indexOf(old), 1); }
     box.replaceChildren();
     if (!has) { box.append(el('div', 'none', '이 기간에 수집한 값이 없습니다')); return; }
-    const c = { box, n: series.length, ev: events }, grid = css('--hair'), ink = css('--ink2'), font = '12px ' + getComputedStyle(document.body).fontFamily;
+    const c = { box, n: series.length, ev: events, raw }, grid = css('--hair'), ink = css('--ink2'), font = '12px ' + getComputedStyle(document.body).fontFamily;
+    const wide = (box.clientWidth - 90) / t.length >= 6; // 막대가 좁으면 사이를 띄우지 않음 (흐려 보임)
     const tip = el('div', 'tip'); tip.hidden = true;
     const axis = { stroke: ink, font, grid: { stroke: grid, width: 1 }, ticks: { show: false } };
     c.u = new uPlot({
       tzDate: at, width: box.clientWidth, height: 170, legend: { show: false }, padding: [8, 20, 0, 0],
-      cursor: { y: false, sync: { key: sync.key }, points: { size: 8 }, drag: { x: !!when, y: false, setScale: false }, bind: { dblclick: () => () => { const w = document.getElementById('wide'); if (w) go(w.href); } } },
+      cursor: { y: false, sync: { key: sync.key }, points: { size: 8, show: !opt.stack }, drag: { x: !!when, y: false, setScale: false }, bind: { dblclick: () => () => { const w = document.getElementById('wide'); if (w) go(w.href); } } },
       scales: { y: { range: (u, lo, hi) => [0, unit === '%' ? Math.max(hi > 50 ? 100 : hi * 1.3, 5) : Math.max(hi * 1.15, unit === 'B' ? 1024 : 1)] } },
       axes: [{ ...axis, grid: { show: false }, space: 70, size: 26, values: (u, v) => { const long = t[t.length - 1] - t[0] > 90000; return v.map(x => { const d = at(x); return long ? `${d.getMonth() + 1}/${d.getDate()}` + (v[1] - v[0] < 86400 ? ` ${d.getHours()}시` : '') : two(d.getHours()) + ':' + two(d.getMinutes()); }); } },
         { ...axis, size: 62, space: 34, ...(unit === 'B' && { incrs: Array.from({ length: 44 }, (_, i) => 2 ** i) }), values: (u, v) => v.map(x => unit === 'B' ? bytes(x) : unit === '%' ? x + '%' : x >= 10000 ? (x / 1000) + 'K' : x) }],
-      series: [{}, ...series.map((s, i) => ({ label: s.name, stroke: css('--s' + (i % 8 + 1)), width: 2, spanGaps: false,
+      series: [{}, ...series.map((s, i) => ({ label: s.name, stroke: opt.stack ? wide ? css('--surface') : css('--s' + col(i)) : css('--s' + col(i)), width: opt.stack ? +wide : s.dash ? 1.5 : 2, spanGaps: false, ...(s.dash && { dash: [4, 4], alpha: .65 }),
+        ...(opt.stack && { fill: css('--s' + col(i)), paths: uPlot.paths.bars({ size: [1, 40], gap: +wide }) }),
         // 양옆이 비어 선이 안 그려지는 값만 점으로
-        points: { show: true, size: 6, fill: css('--s' + (i % 8 + 1)), filter: (u, k) => u.data[k].flatMap((v, j, d) => v != null && (d[j - 1] === null || !j) && (d[j + 1] === null || j === d.length - 1) ? [j] : []) } }))],
+        points: { show: !opt.stack, size: 6, fill: css('--s' + col(i)), filter: (u, k) => u.data[k].flatMap((v, j, d) => v != null && (d[j - 1] === null || !j) && (d[j + 1] === null || j === d.length - 1) ? [j] : []) } }))],
       hooks: {
         setSelect: [u => { // 끌어서 고른 구간을 기간으로. 살짝 움직인 것은 클릭으로 봄. 같이 움직이는 다른 그래프에서도 불리므로 한 번만
           const s = u.select; if (s.width < 8) return;
@@ -137,6 +143,7 @@
           g.restore();
         }],
         setCursor: [u => {
+          if (c.pin) return;
           let i = u.cursor.idx; if (i == null || u.cursor.left < 0) { tip.hidden = true; return; }
           if (u.select.width >= 8) { // 끄는 중에는 값 대신 고른 구간을 보여 줌
             tip.replaceChildren(el('b', '', clock(u.posToVal(u.select.left, 'x')) + ' ~ ' + clock(u.posToVal(u.select.left + u.select.width, 'x')))); tip.hidden = false;
@@ -144,7 +151,8 @@
           }
           if (u.data.slice(1).every(v => v[i] == null)) for (const j of [i - 1, i + 1]) if (u.data.slice(1).some(v => v[j] != null)) { i = j; break; }
           tip.replaceChildren(el('b', '', clock(u.data[0][i])));
-          series.forEach((s, k) => { const d = el('div', 's' + (k % 8 + 1)); d.append(el('i'), (series.length > 1 || box.dataset.key ? s.name + ' ' : '')); d.append(el('b', '', fmt(u.data[k + 1][i], unit))); tip.append(d); });
+          if (opt.stack) tip.append(el('div', '', '합계 ' + fmt(c.raw.reduce((a, r) => a + (r[i] || 0), 0), unit)));
+          series.forEach((s, k) => { const v = c.raw[s.k][i]; if (opt.stack && !v) return; const d = el('div', 's' + col(k)); d.append(el('i', s.dash ? 'dash' : ''), (series.length > 1 || box.dataset.key ? s.name + ' ' : '')); d.append(el('b', '', fmt(v, unit))); tip.append(d); });
           const step = (t[1] - t[0]) || 60;
           for (const e of (c.ev || []).filter(e => e.t >= u.data[0][i] && e.t < u.data[0][i] + step).slice(0, 3)) tip.append(el('div', 'e', e.text));
           tip.hidden = false;
@@ -154,22 +162,52 @@
       }
     }, data, box);
     box.append(tip); all.push(c);
+    // 누르면 설명 상자를 고정하고 그 시각의 세션으로 가는 링크를 보여 줌. 다시 누르거나 Esc 로 닫음
+    c.unpin = () => { c.pin = false; tip.classList.remove('pin'); tip.hidden = true; };
+    let down = 0;
+    c.u.over.addEventListener('mousedown', e => { down = e.clientX; });
+    c.u.over.addEventListener('click', e => {
+      if (Math.abs(e.clientX - down) > 4 || !opt.sess) return;
+      const was = c.pin; all.forEach(x => x.pin && x.unpin()); if (was) return;
+      const i = c.u.cursor.idx; if (i == null || tip.hidden) return;
+      const at0 = c.u.data[0][i], span = (t[1] - t[0]) || 60, p = el('p', 'go', '이 시각의 세션');
+      for (const s of opt.sess) { const a = el('a', '', s.name || '보기'); a.href = `${s.href}?at=${at0}&span=${span}`; p.append(' ', a); }
+      tip.append(p); tip.classList.add('pin'); c.pin = true;
+      const w = box.getBoundingClientRect().width, x = c.u.cursor.left + c.u.over.offsetLeft;
+      tip.style.left = Math.max(0, x + 14 + tip.offsetWidth > w ? x - tip.offsetWidth - 14 : x + 14) + 'px';
+    });
   }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') all.forEach(c => c.pin && c.unpin()); });
+  const legend = (box, names) => box.replaceChildren(...names.map((n, i) => { const s = el('span', 's' + (i % 8 + 1)); s.append(el('i'), n); return s; }));
   const grp = document.querySelector('.charts[data-src]');
   async function load() {
     const r = await get(grp.dataset.src); if (!r) return;
     const d = await r.json(), nodes = d.nodes.slice(0, 8), lg = document.getElementById('legend');
-    lg.replaceChildren(...nodes.map((n, i) => { const s = el('span', 's' + (i + 1)); s.append(el('i'), n.name); return s; }));
+    legend(lg, nodes.map(n => n.name));
+    const past = (d.past || []).slice(0, 8), sess = nodes.map(n => ({ name: n.name, href: `${grp.dataset.cluster}/db/${n.id}/sessions` }));
+    if (past.length) { const s = el('span', 'past'); s.append(el('i', 'dash'), '비교한 기간'); lg.append(s); }
     if (d.events.length) { const s = el('span', 'ev ' + (d.events.some(e => e.sev === 'CRIT') ? 'sev-c' : 'sev-w')); s.append(el('i'), '알림 발생'); lg.append(s); }
     if (d.nodes.length > 8) lg.append(el('span', '', `DB ${d.nodes.length}개 중 8개만 그립니다`));
-    grp.querySelectorAll('.chart').forEach(b => draw(b, d.t, nodes.map(n => ({ name: n.name, v: n.v[b.dataset.key] })), d.events, d.gap));
+    grp.querySelectorAll('.chart').forEach(b => draw(b, d.t, [...nodes.map(n => ({ name: n.name, v: n.v[b.dataset.key] })), ...past.map((n, i) => ({ name: n.name + ' 전', v: n.v[b.dataset.key], dash: true, c: i + 1 }))], d.events, d.gap, { sess }));
+  }
+  const lds = document.querySelector('.charts[data-load]');
+  async function loads() {
+    const r = await get(lds.dataset.load); if (!r) return;
+    const d = await r.json();
+    lds.querySelectorAll('.chart').forEach(b => {
+      const x = d[b.dataset.node]; if (!x) return;
+      legend(document.getElementById('waits'), x.s.map(s => s.name));
+      draw(b, x.t, x.s, [], x.gap, { stack: true, sess: [{ href: `${lds.dataset.cluster}/db/${b.dataset.node}/sessions` }] });
+    });
   }
   if (window.uPlot) {
+    if (lds) { loads(); if (lds.dataset.every) every(+lds.dataset.every, loads); }
     if (grp) { load(); if (grp.dataset.every) every(+grp.dataset.every, load); }
     document.querySelectorAll('.chart[data-chart]').forEach(b => {
       const d = JSON.parse(b.dataset.chart);
-      if (d.s.length > 1) { const l = el('div', 'legend'); d.s.forEach((s, i) => { const x = el('span', 's' + (i + 1)); x.append(el('i'), s.name); l.append(x); }); b.before(l); }
-      draw(b, d.t, d.s, [], d.gap);
+      if (d.s.length > 1) { const l = el('div', 'legend'); legend(l, d.s.map(s => s.name)); b.before(l); }
+      const to = b.closest('[data-sess]')?.dataset.sess;
+      draw(b, d.t, d.s, [], d.gap, { stack: !!b.dataset.stack, sess: to && [{ href: to }] });
     });
     let tm; addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => all.forEach(c => c.u.setSize({ width: c.box.clientWidth, height: 170 })), 120); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => location.reload());
