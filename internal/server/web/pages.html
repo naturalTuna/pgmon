@@ -1,0 +1,184 @@
+{{define "layout"}}<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} – pgmonhub</title>
+<link rel="stylesheet" href="/static/uplot.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.svg">
+<script src="/static/uplot.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{{if .User}}<header class="bar">
+<a class="brand" href="/"><img src="/static/icon.svg" alt="" width="22" height="22">pgmonhub</a>
+<nav aria-label="주 메뉴">
+<a href="/"{{if eq .Page "overview"}} aria-current="page"{{end}}>전체 현황</a>
+{{if .User.Admin}}<a href="/admin/clusters"{{if eq .Page "admin-clusters"}} aria-current="page"{{end}}>클러스터</a>
+<a href="/admin/users"{{if eq .Page "admin-users"}} aria-current="page"{{end}}>유저와 권한</a>
+<a href="/admin/audit"{{if eq .Page "admin-audit"}} aria-current="page"{{end}}>감사 기록</a>{{end}}
+</nav>
+<div class="me"><a href="/password">{{.User.Login}}</a>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.User.CSRF}}"><button class="link">로그아웃</button></form></div>
+</header>{{end}}
+{{with .CertNotice}}<p class="notice warn" role="alert">{{.}}</p>{{end}}
+<main>{{.Body}}</main>
+</body></html>{{end}}
+
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.User.CSRF}}">{{end}}
+{{define "state"}}<span class="state {{.}}">{{stateName .}}</span>{{end}}
+{{define "ranges"}}<div class="seg" role="group" aria-label="기간">{{$q := .Query}}{{$c := .Range.Key}}{{range .Ranges}}<a href="{{link $q "range" .Key}}"{{if eq .Key $c}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
+{{define "meter"}}<div class="meter"><span class="k">{{.K}}</span><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6"/><rect class="fill {{grade .V .W .C}}" width="{{meter .V}}" height="6"/></svg><span class="v">{{dec .V}}%</span>{{with .N}}<span class="who">{{.}}</span>{{end}}</div>{{end}}
+
+{{define "error"}}<section class="lone"><h1>{{.Code}}</h1><p>{{.Msg}}</p><p><a href="/">전체 현황으로 가기</a></p></section>{{end}}
+
+{{define "login"}}<section class="lone login">
+<h1><img src="/static/icon.svg" alt="" width="34" height="34">pgmonhub</h1>
+<form method="post" action="/login">
+{{with .Err}}<p class="err" role="alert">{{.}}</p>{{end}}
+<label>로그인 이름<input name="login" value="{{.Login}}" autocomplete="username" required maxlength="64"{{if not .Login}} autofocus{{end}}></label>
+<label>비밀번호<input name="password" type="password" autocomplete="current-password" required maxlength="256"{{if .Login}} autofocus{{end}}></label>
+<button>로그인</button>
+</form></section>{{end}}
+
+{{define "password"}}<section class="lone login">
+<h1>비밀번호 변경</h1>
+{{if .User.MustChange}}<p>임시 비밀번호로 로그인했습니다. 새 비밀번호를 정해야 계속할 수 있습니다.</p>{{end}}
+<form method="post" action="/password">{{template "csrf" .}}
+{{with .Err}}<p class="err" role="alert">{{.}}</p>{{end}}
+<label>지금 비밀번호<input name="current" type="password" autocomplete="current-password" required maxlength="256"></label>
+<label>새 비밀번호 (10자 이상)<input name="new" type="password" autocomplete="new-password" required minlength="10" maxlength="256"></label>
+<label>새 비밀번호 확인<input name="again" type="password" autocomplete="new-password" required maxlength="256"></label>
+<button>비밀번호 변경</button>
+</form></section>{{end}}
+
+{{define "node"}}<span class="node {{.State}}{{if .Primary}} pri{{end}}" title="{{.Host}}:{{.Port}} {{.Reason}}"><b>{{.Name}}</b><small>{{if .Primary}}primary{{else if .Role}}standby{{else}}역할 모름{{end}}</small></span>{{end}}
+{{define "rail"}}<div class="rail">{{range $i, $n := .Nodes}}{{if eq $i 0}}{{template "node" $n}}{{end}}{{end}}{{if gt (len .Nodes) 1}}{{$up := .HasPrimary}}<div class="rest">
+{{range $i, $n := .Nodes}}{{if $i}}<div class="hop"><span class="wire {{lagClass $n.Lag}}{{if or (eq $n.State "stale") (eq $n.State "none") (not $n.Version) $n.Primary (not $up)}} cut{{end}}"><i>{{if $n.Primary}}{{else if and $n.Version $up}}{{secs $n.Lag}}{{else}}끊김{{end}}</i></span>{{template "node" $n}}</div>{{end}}{{end}}</div>{{end}}</div>{{end}}
+
+{{define "overview"}}<div id="live" data-every="10">
+<div class="head"><h1>전체 현황</h1><span class="stamp">{{when .Now}} 기준</span></div>
+<div class="tally" role="group" aria-label="상태로 거르기">
+<a href="/"{{if and (not .St) (not .Grp) (not .Q)}} aria-current="true"{{end}}><b>{{.Total}}</b>클러스터</a>
+<a class="crit{{if not (index .Count "crit")}} zero{{end}}" href="{{link .Query "state" "crit"}}"{{if eq .St "crit"}} aria-current="true"{{end}}><b>{{index .Count "crit"}}</b>심각</a>
+<a class="stale{{if not (index .Count "stale")}} zero{{end}}" href="{{link .Query "state" "stale"}}"{{if eq .St "stale"}} aria-current="true"{{end}}><b>{{index .Count "stale"}}</b>연락 없음</a>
+<a class="warn{{if not (index .Count "warn")}} zero{{end}}" href="{{link .Query "state" "warn"}}"{{if eq .St "warn"}} aria-current="true"{{end}}><b>{{index .Count "warn"}}</b>주의</a>
+<a class="ok{{if not (index .Count "ok")}} zero{{end}}" href="{{link .Query "state" "ok"}}"{{if eq .St "ok"}} aria-current="true"{{end}}><b>{{index .Count "ok"}}</b>정상</a>
+</div>
+{{if .Unassigned}}<p class="notice">클러스터에 배정하지 않은 DB 가 {{.Unassigned}}개 있습니다. <a href="/admin/clusters">배정하기</a></p>{{end}}
+{{if or .Groups (gt .Total 8) .Q}}<form class="filter" method="get" action="/">{{with .St}}<input type="hidden" name="state" value="{{.}}">{{end}}
+<input type="search" name="q" value="{{.Q}}" placeholder="클러스터, DB, 주소 찾기" aria-label="찾기">
+{{if .Groups}}{{$g := .Grp}}<select name="grp" aria-label="그룹"><option value="">모든 그룹</option>{{range .Groups}}<option{{if eq . $g}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}<button>찾기</button></form>{{end}}
+<div class="board">
+{{range .Clusters}}<article class="row {{.State}}">
+<div class="id"><a href="/c/{{.ID}}">{{.Name}}</a>{{template "state" .State}}{{with .Group}}<small>{{.}}</small>{{end}}{{with .Reason}}<p>{{.}}</p>{{end}}</div>
+{{template "rail" .}}
+<div class="use">{{with .TopCPU}}{{if .HasOS}}{{template "meter" dict "K" "CPU" "V" .CPU "W" 70.0 "C" 90.0 "N" .Name}}{{else}}<p class="dim">OS 지표 없음</p>{{end}}{{end}}{{with .TopMem}}{{if .HasOS}}{{template "meter" dict "K" "메모리" "V" .Mem "W" 75.0 "C" 90.0 "N" .Name}}{{end}}{{end}}</div>
+<dl class="nums"><div><dt>활성 세션</dt><dd>{{.ActiveSum}}<small> / {{.TotalSum}}</small></dd></div><div{{if .LockSum}} class="hot"{{end}}><dt>잠금 대기</dt><dd>{{.LockSum}}</dd></div><div{{if .AlertSum}} class="hot"{{end}}><dt>알림</dt><dd>{{.AlertSum}}</dd></div></dl>
+<div class="spark">{{if .Spark}}<svg viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="최근 1시간 활성 세션"><polyline points="{{spark .Spark}}"/></svg>{{end}}<small>활성 세션, 1시간</small></div>
+</article>{{else}}<p class="blank">{{if .Total}}조건에 맞는 클러스터가 없습니다. <a href="/">모두 보기</a>{{else if .User.Admin}}아직 클러스터가 없습니다. <a href="/admin/clusters">클러스터 만들기</a>{{else}}볼 수 있는 클러스터가 없습니다. 관리자에게 권한을 요청하세요.{{end}}</p>{{end}}
+</div>
+{{if .Alerts}}<h2>해소되지 않은 알림</h2>
+<div class="scroll"><table><thead><tr><th>등급</th><th>클러스터</th><th>DB</th><th>발생</th><th>내용</th></tr></thead><tbody>
+{{range .Alerts}}<tr><td><span class="sev {{if eq .Sev "CRIT"}}crit{{else}}warn{{end}}">{{if eq .Sev "CRIT"}}심각{{else}}주의{{end}}</span></td><td><a href="/c/{{.Cluster.ID}}">{{.Cluster.Name}}</a></td><td><a href="/c/{{.Cluster.ID}}/db/{{.NodeID}}/alerts">{{.Node}}</a></td><td class="time">{{when .At}}</td><td>{{.Text}}</td></tr>{{end}}
+</tbody></table></div>{{end}}
+</div>{{end}}
+
+{{define "crumb"}}<div class="head"><h1><a href="/c/{{.Cluster.ID}}">{{.Cluster.Name}}</a></h1>{{template "state" .Cluster.State}}{{with .Cluster.Reason}}<span class="why">{{.}}</span>{{end}}</div>{{end}}
+
+{{define "menu"}}{{$b := printf "/c/%d/db/%d" .Cluster.ID .Node.ID}}{{$n := .Node.ID}}{{$c := .Cluster.ID}}{{$rest := .Rest}}{{$m := .Menu}}
+<div class="where">{{template "crumb" .}}
+<div class="seg nodes" role="group" aria-label="DB 선택">{{range .Cluster.Nodes}}<a href="/c/{{$c}}/db/{{.ID}}/{{$rest}}"{{if eq .ID $n}} aria-current="true"{{end}}>{{.Name}}<small>{{if .Primary}}primary{{else if .Role}}standby{{end}}</small></a>{{end}}</div>
+<nav class="sub" aria-label="화면"><a href="/c/{{$c}}">대시보드</a>
+<a href="{{$b}}/sessions"{{if eq $m "sessions"}} aria-current="page"{{end}}>세션</a><a href="{{$b}}/statements"{{if eq $m "statements"}} aria-current="page"{{end}}>statement</a>
+<a href="{{$b}}/view/vacuum"{{if eq $m "vacuum"}} aria-current="page"{{end}}>vacuum</a><a href="{{$b}}/view/tables"{{if eq $m "objects"}} aria-current="page"{{end}}>오브젝트</a>
+<a href="{{$b}}/view/repl"{{if eq $m "repl"}} aria-current="page"{{end}}>복제</a><a href="{{$b}}/alerts"{{if eq $m "alerts"}} aria-current="page"{{end}}>알림</a>
+<a href="{{$b}}/view/r-summary"{{if eq $m "report"}} aria-current="page"{{end}}>리포트</a><a href="{{$b}}/settings"{{if eq $m "settings"}} aria-current="page"{{end}}>수집 설정</a></nav></div>{{end}}
+
+{{define "cluster"}}<div class="where">{{template "crumb" .}}{{template "ranges" .}}</div>
+<div id="live" data-every="10">
+<div class="nodes-big">{{$c := .Cluster.ID}}{{range .Cluster.Nodes}}<section class="nodecard {{.State}}">
+<h2><a href="/c/{{$c}}/db/{{.ID}}/sessions">{{.Name}}</a><small>{{if .Primary}}primary{{else if .Role}}standby{{else}}역할 모름{{end}}</small>{{template "state" .State}}</h2>
+<p class="dim">{{.Host}}:{{.Port}}/{{.DBName}} {{.Version}}{{with .Hostname}} ({{.}}){{end}}</p>
+{{with .Reason}}<p class="why">{{.}}</p>{{end}}
+{{if .Version}}{{if .HasOS}}{{template "meter" dict "K" "CPU" "V" .CPU "W" 70.0 "C" 90.0 "N" ""}}{{template "meter" dict "K" "메모리" "V" .Mem "W" 75.0 "C" 90.0 "N" ""}}{{template "meter" dict "K" "Swap" "V" .Swap "W" 50.0 "C" 80.0 "N" ""}}{{else}}<p class="dim">OS 지표를 수집하지 못하고 있습니다.</p>{{end}}
+<dl class="nums"><div><dt>활성 / 전체 세션</dt><dd>{{.Active}}<small> / {{.Total}}</small></dd></div><div{{if .IdleTx}} class="warmish"{{end}}><dt>Idle in tx</dt><dd>{{.IdleTx}}</dd></div><div{{if .Long}} class="hot"{{end}}><dt>5분 초과</dt><dd>{{.Long}}</dd></div><div{{if .Locks}} class="hot"{{end}}><dt>잠금 대기</dt><dd>{{.Locks}}</dd></div><div><dt>WAL</dt><dd>{{size .WAL}}</dd></div>{{if not .Primary}}<div{{if ne (lagClass .Lag) "ok"}} class="hot"{{end}}><dt>복제 지연</dt><dd>{{secs .Lag}}</dd></div>{{end}}</dl>{{end}}
+<p class="stamp">마지막 수집 {{ago .At}}</p></section>{{else}}<p class="blank">배정된 DB 가 없습니다.{{if .User.Admin}} <a href="/admin/clusters">배정하기</a>{{end}}</p>{{end}}</div>
+<div class="pair">
+<section><h2>오래 도는 쿼리</h2>{{if .Long}}<div class="scroll"><table><thead><tr><th>DB</th><th class="n">PID</th><th>유저</th><th class="n">실행 시간</th><th>상태</th><th>쿼리</th></tr></thead><tbody>
+{{range .Long}}<tr><td><a href="/c/{{$c}}/db/{{.Node.ID}}/sessions">{{.Node.Name}}</a></td><td class="n">{{.PID}}</td><td>{{.User}}</td><td class="n">{{secs .Dur}}</td><td>{{if .BlockedBy}}<span class="sev crit">잠금 대기</span> {{.BlockedBy}}{{else}}{{.State}}{{end}}</td><td class="query" title="{{.Query}}">{{.Query}}</td></tr>{{end}}</tbody></table></div>{{else}}<p class="blank">1초 넘게 도는 쿼리가 없습니다.</p>{{end}}</section>
+<section><h2>시간을 많이 쓴 statement, 최근 1시간</h2>{{if .Top}}<div class="scroll"><table><thead><tr><th>DB</th><th class="n">총 시간</th><th class="n">호출</th><th class="n">평균</th><th>쿼리</th></tr></thead><tbody>
+{{range .Top}}<tr><td>{{.Node.Name}}</td><td class="n">{{ms .Total}}</td><td class="n">{{comma .Calls}}</td><td class="n">{{ms .Mean}}</td><td class="query"><a href="/c/{{$c}}/db/{{.Node.ID}}/statements/{{.QID}}" title="{{.Query}}">{{.Query}}</a></td></tr>{{end}}</tbody></table></div>{{else}}<p class="blank">최근 1시간에 늘어난 statement 가 없습니다.</p>{{end}}</section></div>
+</div>
+{{if .Cluster.Nodes}}<div class="legend" id="legend"></div>
+<div class="charts" data-src="/c/{{.Cluster.ID}}/series?range={{.Range.Key}}" data-every="30">
+{{range $x := .Charts}}<figure><figcaption>{{index $x 1}}</figcaption><div class="chart" data-key="{{index $x 0}}" data-unit="{{index $x 2}}"></div></figure>{{end}}
+</div>{{end}}{{end}}
+
+{{define "sessions"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" "sessions" "Rest" "sessions"}}
+<div id="live" data-every="5">
+<div class="tools"><div class="seg" role="group" aria-label="거르기">{{$q := .Query}}{{$f := .Filter}}{{$n := .Cnt}}{{range .Filters}}<a href="{{link $q "filter" (index . 0)}}"{{if eq (index . 0) $f}} aria-current="true"{{end}}>{{index . 1}}<small>{{index $n (index . 0)}}</small></a>{{end}}</div>
+<div class="seg" role="group" aria-label="정렬">{{$s := .Sort}}{{range .Sorts}}<a href="{{link $q "sort" (index . 0)}}"{{if eq (index . 0) $s}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}</div><span class="stamp">수집 {{ago .At}}</span></div>
+{{if not .OK}}<p class="notice warn">최근에 수집한 세션이 없습니다. 수집기가 도는지 확인하세요.</p>{{else if .Rows}}<div class="scroll"><table class="wide"><thead><tr><th class="n">PID</th><th>유저</th><th>앱</th><th>접속 주소</th><th>상태</th><th>대기</th><th class="n">실행 시간</th><th>쿼리</th></tr></thead><tbody>
+{{range .Rows}}<tr{{if .BlockedBy}} class="blocked"{{else if .Blocks}} class="blocking"{{end}}><td class="n">{{.PID}}</td><td>{{.User}}</td><td>{{.App}}</td><td>{{.Addr}}</td><td>{{.State}}</td><td>{{if .BlockedBy}}<span class="sev crit">{{.BlockedBy}} 을 기다림</span>{{else}}{{.Wait}}{{end}}{{if .Blocks}}<span class="sev warn">{{.Blocks}}개를 막음</span>{{end}}</td><td class="n">{{secs .Dur}}</td><td class="query" title="{{.Query}}">{{.Query}}</td></tr>{{end}}</tbody></table></div>{{if gt .All 500}}<p class="dim">{{.All}}개 중 500개만 보여 줍니다.</p>{{end}}{{else}}<p class="blank">조건에 맞는 세션이 없습니다.</p>{{end}}
+</div>{{end}}
+
+{{define "statements"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" "statements" "Rest" "statements"}}
+<div class="tools">{{template "ranges" .}}<div class="seg" role="group" aria-label="정렬">{{$q := .Query}}{{$s := .Sort}}{{range .Sorts}}<a href="{{link $q "sort" (index . 0)}}"{{if eq (index . 0) $s}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}</div></div>
+<p class="dim">고른 기간에 늘어난 양입니다. 평균 시간이 긴 상위 50개만 수집하므로 짧고 자주 도는 쿼리는 빠질 수 있습니다.</p>
+{{if .Rows}}{{$b := printf "/c/%d/db/%d" .Cluster.ID .Node.ID}}<div class="scroll"><table class="wide"><thead><tr><th>비중</th><th class="n">총 시간</th><th class="n">호출</th><th class="n">평균</th><th class="n">최대</th><th class="n">행</th><th class="n">캐시 적중</th><th>유저</th><th>쿼리</th></tr></thead><tbody>
+{{range .Rows}}<tr><td class="share"><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6"/><rect class="fill ok" width="{{meter .Share}}" height="6"/></svg>{{dec .Share}}%</td><td class="n">{{ms .Total}}</td><td class="n">{{comma .Calls}}</td><td class="n">{{ms .Mean}}</td><td class="n">{{ms .Max}}</td><td class="n">{{comma .Rows}}</td><td class="n">{{dec .Hit}}%</td><td>{{.User}}</td><td class="query"><a href="{{$b}}/statements/{{.QID}}" title="{{.Query}}">{{.Query}}</a></td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="blank">이 기간에 늘어난 statement 가 없습니다. 대상 DB 에 pg_stat_statements 가 있는지 확인하세요.</p>{{end}}{{end}}
+
+{{define "statement"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" "statements" "Rest" "statements"}}
+<div class="tools"><a href="/c/{{.Cluster.ID}}/db/{{.Node.ID}}/statements">목록으로</a>{{template "ranges" .}}<span class="stamp">queryid {{.QID}}</span></div>
+<pre class="sql">{{.Text}}</pre>
+{{with .Row}}<dl class="nums big"><div><dt>총 시간</dt><dd>{{ms .Total}}</dd></div><div><dt>호출</dt><dd>{{comma .Calls}}</dd></div><div><dt>평균</dt><dd>{{ms .Mean}}</dd></div><div><dt>최대 (누적)</dt><dd>{{ms .Max}}</dd></div><div><dt>행</dt><dd>{{comma .Rows}}</dd></div><div><dt>캐시 적중</dt><dd>{{dec .Hit}}%</dd></div><div><dt>유저 / DB</dt><dd>{{.User}} / {{.DB}}</dd></div></dl>{{else}}<p class="blank">이 기간에는 실행되지 않았습니다.</p>{{end}}
+<div class="charts two"><figure><figcaption>평균 실행 시간 (ms)</figcaption><div class="chart" data-chart="{{.Mean}}" data-unit="ms"></div></figure><figure><figcaption>호출 수</figcaption><div class="chart" data-chart="{{.Calls}}" data-unit=""></div></figure></div>{{end}}
+
+{{define "view"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" .Menu "Rest" (printf "view/%s" .V.Key)}}
+<div class="tools">{{$b := printf "/c/%d/db/%d" .Cluster.ID .Node.ID}}{{$k := .V.Key}}{{if eq .Menu "alerts"}}<div class="seg"><a href="{{$b}}/alerts">활성, 임계값</a><a href="{{$b}}/view/history" aria-current="true">이력</a></div>{{else if gt (len .Tabs) 1}}{{$r := .Range.Key}}<div class="seg" role="group" aria-label="종류">{{range .Tabs}}<a href="{{$b}}/view/{{.Key}}{{if .Ranged}}?range={{$r}}{{end}}"{{if eq .Key $k}} aria-current="true"{{end}}>{{.Title}}</a>{{end}}</div>{{end}}
+{{if .V.Ranged}}{{template "ranges" .}}{{end}}<a class="csv" href="{{link .Query "csv" "1"}}">CSV 저장</a></div>
+{{with .V.Note}}<p class="dim">{{.}}.</p>{{end}}
+{{with .Chart}}<div class="charts one"><figure><div class="chart" data-chart="{{.}}" data-unit="{{$.V.Unit}}"></div></figure></div>{{end}}
+{{$cols := .V.Cols}}{{if .T.Rows}}<div class="scroll"><table><thead><tr>{{range $cols}}<th{{if numeric .Kind}} class="n"{{end}}>{{.Head}}</th>{{end}}</tr></thead><tbody>
+{{range .T.Rows}}<tr>{{range $i, $v := .}}{{with cell (index $cols $i).Kind $v}}<td class="{{.Class}}"{{with .Title}} title="{{.}}"{{end}}>{{.Text}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></div>
+{{else}}<p class="blank">{{if .V.Empty}}{{.V.Empty}}{{else}}이 기간에 수집한 값이 없습니다.{{end}}</p>{{end}}{{end}}
+
+{{define "alerts"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" "alerts" "Rest" "alerts"}}{{$b := printf "/c/%d/db/%d" .Cluster.ID .Node.ID}}
+<div class="tools"><div class="seg"><a href="{{$b}}/alerts" aria-current="true">활성, 임계값</a><a href="{{$b}}/view/history">이력</a></div></div>
+<h2>해소되지 않은 알림</h2>
+{{if .Active}}<div class="scroll"><table><thead><tr><th>등급</th><th>발생</th><th>내용</th><th class="n">값</th><th class="n">임계값</th>{{if .Operate}}<th></th>{{end}}</tr></thead><tbody>
+{{range .Active}}<tr><td><span class="sev {{if eq .Sev "CRIT"}}crit{{else}}warn{{end}}">{{if eq .Sev "CRIT"}}심각{{else}}주의{{end}}</span></td><td class="time">{{when .At}}</td><td>{{.Text}}</td><td class="n">{{dec .Val}}</td><td class="n">{{dec .Thr}}</td>{{if $.Operate}}<td><form method="post" action="{{$b}}/alerts/resolve">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="small">해소 처리</button></form></td>{{end}}</tr>{{end}}</tbody></table></div>
+<p class="dim">원인이 남아 있으면 다음 확인(30초 이내)에 다시 발생합니다.</p>{{else}}<p class="blank">해소되지 않은 알림이 없습니다.</p>{{end}}
+<h2>임계값</h2>
+<div class="scroll"><table class="forms"><thead><tr><th>항목</th><th>주의</th><th>심각</th><th>사용</th><th>기준</th>{{if .Operate}}<th></th>{{end}}</tr></thead><tbody>
+{{range .Thr}}{{$f := printf "t-%s" .Metric}}<tr><td>{{.Name}}</td>{{if $.Operate}}<td><input form="{{$f}}" name="warn" type="number" step="any" min="0" value="{{.Warn}}" aria-label="{{.Name}} 주의"></td><td><input form="{{$f}}" name="crit" type="number" step="any" min="0" value="{{.Crit}}" aria-label="{{.Name}} 심각"></td><td><input form="{{$f}}" type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}} aria-label="{{.Name}} 사용"></td>{{else}}<td class="n">{{dec .Warn}}</td><td class="n">{{dec .Crit}}</td><td>{{if .Enabled}}예{{else}}꺼짐{{end}}</td>{{end}}<td>{{if .Own}}이 DB 만{{else}}공통{{end}}</td>{{if $.Operate}}<td><form id="{{$f}}" method="post" action="{{$b}}/alerts/threshold">{{template "csrf" $}}<input type="hidden" name="metric" value="{{.Metric}}"><button class="small">저장</button>{{if .Own}}<button class="small" name="reset" value="1">공통값으로</button>{{end}}</form></td>{{end}}</tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "settings"}}{{template "menu" dict "Cluster" .Cluster "Node" .Node "Menu" "settings" "Rest" "settings"}}{{$b := printf "/c/%d/db/%d" .Cluster.ID .Node.ID}}
+<p class="dim">바꾼 주기는 1분 안에 수집기에 반영됩니다. 수집한 데이터는 {{.Days}}일 보관합니다.</p>
+<div class="scroll"><table class="forms"><thead><tr><th>수집 항목</th><th>주기 (초)</th><th>사용</th><th>마지막 수집</th>{{if .Operate}}<th></th>{{end}}</tr></thead><tbody>
+{{range .Rows}}{{$f := printf "s-%s" .Metric}}<tr><td>{{.Name}}</td>{{if $.Operate}}<td><input form="{{$f}}" name="sec" type="number" min="5" max="86400" value="{{.Sec}}" aria-label="{{.Name}} 주기"></td><td><input form="{{$f}}" type="checkbox" name="enabled" value="1"{{if .On}} checked{{end}} aria-label="{{.Name}} 사용"></td>{{else}}<td class="n">{{.Sec}}</td><td>{{if .On}}예{{else}}꺼짐{{end}}</td>{{end}}<td>{{ago .Last}}</td>{{if $.Operate}}<td><form id="{{$f}}" method="post" action="{{$b}}/settings">{{template "csrf" $}}<input type="hidden" name="metric" value="{{.Metric}}"><button class="small">저장</button></form></td>{{end}}</tr>{{end}}</tbody></table></div>
+<p class="dim">잠금과 복제는 해당하는 것이 있을 때만 쌓입니다.</p>{{end}}
+
+{{define "admin-clusters"}}<div class="head"><h1>클러스터 관리</h1></div>
+<form class="inline" method="post">{{template "csrf" .}}<input type="hidden" name="do" value="create"><label>이름<input name="name" required maxlength="64"></label><label>그룹 (선택)<input name="grp" maxlength="64" placeholder="운영"></label><button>클러스터 만들기</button></form>
+{{if .Clusters}}<div class="scroll"><table class="forms"><thead><tr><th>이름</th><th>그룹</th><th></th></tr></thead><tbody>
+{{range .Clusters}}<tr><td><input form="c-{{.ID}}" name="name" value="{{.Name}}" required maxlength="64" aria-label="이름"></td><td><input form="c-{{.ID}}" name="grp" value="{{.Grp}}" maxlength="64" aria-label="그룹"></td><td><form id="c-{{.ID}}" method="post">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><button class="small" name="do" value="update">저장</button><button class="small danger" name="do" value="delete" data-confirm="{{.Name}} 클러스터를 삭제할까요? DB 등록과 수집한 데이터는 남고, 배정과 유저 권한만 지워집니다.">삭제</button></form></td></tr>{{end}}</tbody></table></div>{{end}}
+<h2>DB 배정</h2>
+<p class="dim">이중화 구성은 VIP 가 아니라 노드마다 등록하고 같은 클러스터로 묶으세요. DB 등록은 모니터링 서버에서 pgmonhub.sh 의 DB 관리 메뉴로 합니다.</p>
+{{if .DBs}}<div class="scroll"><table class="forms"><thead><tr><th>DB</th><th>주소</th><th>클러스터</th><th></th></tr></thead><tbody>
+{{range $d := .DBs}}<tr><td>{{.Name}}</td><td>{{.Addr}}</td><td><select form="d-{{.ID}}" name="id" aria-label="{{.Name}} 의 클러스터"><option value="0">배정 안 함</option>{{range $.Clusters}}<option value="{{.ID}}"{{if eq .ID $d.Cluster}} selected{{end}}>{{.Name}}</option>{{end}}</select></td><td><form id="d-{{.ID}}" method="post">{{template "csrf" $}}<input type="hidden" name="do" value="assign"><input type="hidden" name="db" value="{{.ID}}"><button class="small">저장</button></form></td></tr>{{end}}</tbody></table></div>{{else}}<p class="blank">등록한 DB 가 없습니다.</p>{{end}}{{end}}
+
+{{define "admin-users"}}<div class="head"><h1>유저와 권한</h1></div>
+<form class="inline" method="post">{{template "csrf" .}}<input type="hidden" name="do" value="create"><label>로그인 이름<input name="login" required maxlength="64" autocomplete="off"></label><label>임시 비밀번호 (10자 이상)<input name="password" type="password" required minlength="10" maxlength="256" autocomplete="new-password"></label><label class="check"><input type="checkbox" name="admin" value="1">관리자</label><button>유저 만들기</button></form>
+<p class="dim">조회는 배정된 클러스터를 보기만 합니다. 운영자는 임계값과 수집 주기를 바꾸고 알림을 해소할 수 있습니다. 관리자는 모든 클러스터를 다룹니다.</p>
+{{range $u := .Users}}<section class="user{{if not .Active}} off{{end}}"><h2>{{.Login}}{{if .Admin}}<small>관리자</small>{{end}}{{if not .Active}}<small>사용 중지</small>{{end}}{{if .Locked}}<small>잠김</small>{{end}}{{if .Must}}<small>임시 비밀번호</small>{{end}}</h2><p class="stamp">마지막 로그인 {{if .Last}}{{when .Last}}{{else}}없음{{end}}</p>
+{{if not .Admin}}<div class="roles">{{range $.Clusters}}{{$r := index $u.Roles .ID}}<form method="post" class="role">{{template "csrf" $}}<input type="hidden" name="do" value="role"><input type="hidden" name="id" value="{{$u.ID}}"><input type="hidden" name="cluster" value="{{.ID}}"><label>{{.Name}}<select name="role" data-submit><option value="">권한 없음</option><option value="viewer"{{if eq $r "viewer"}} selected{{end}}>조회</option><option value="operator"{{if eq $r "operator"}} selected{{end}}>운영자</option></select></label><noscript><button class="small">저장</button></noscript></form>{{end}}</div>{{end}}
+<form method="post" class="acts">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><input name="password" type="password" minlength="10" maxlength="256" placeholder="새 임시 비밀번호" aria-label="{{.Login}} 새 임시 비밀번호" autocomplete="new-password"><button class="small" name="do" value="password">비밀번호 재설정</button>
+{{if ne .ID $.User.ID}}<span class="gap"></span><input type="hidden" name="on" value="{{if .Active}}{{else}}1{{end}}"><button class="small" name="do" value="active" formnovalidate>{{if .Active}}사용 중지{{else}}다시 사용{{end}}</button><button class="small danger" name="do" value="delete" formnovalidate data-confirm="{{.Login}} 유저를 삭제할까요? 되돌릴 수 없습니다.">삭제</button>{{end}}</form>
+{{if ne .ID $.User.ID}}<form method="post" class="acts">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="do" value="admin"><input type="hidden" name="on" value="{{if .Admin}}{{else}}1{{end}}"><button class="small" data-confirm="{{if .Admin}}{{.Login}} 의 관리자 권한을 뺄까요?{{else}}{{.Login}} 을 관리자로 바꿀까요? 모든 클러스터와 유저를 다룰 수 있게 됩니다.{{end}}">{{if .Admin}}관리자에서 빼기{{else}}관리자로{{end}}</button></form>{{end}}</section>{{end}}{{end}}
+
+{{define "admin-audit"}}<div class="head"><h1>감사 기록</h1><span class="stamp">최근 300건</span></div>
+<div class="scroll"><table><thead><tr><th>시각</th><th>유저</th><th>주소</th><th>한 일</th><th>내용</th></tr></thead><tbody>{{range .Rows}}<tr><td class="time">{{when .At}}</td><td>{{.Login}}</td><td>{{.IP}}</td><td>{{.Action}}</td><td>{{.Detail}}</td></tr>{{end}}</tbody></table></div>{{end}}

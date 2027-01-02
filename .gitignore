@@ -4,3 +4,4 @@ conf/*
 # 릴리스 산출물 (scripts/make_release.sh)
 dist/
 __pycache__/
+/bin/

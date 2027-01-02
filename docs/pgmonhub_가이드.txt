@@ -1,7 +1,7 @@
 ================================================================
   pgmonhub 가이드 — PostgreSQL 텍스트 모니터링 툴 (설치 & 사용)
 ================================================================
-최종 수정: 2027-01-02 (v1.3.0)
+최종 수정: 2027-01-02 (v1.4.0)
 같이 보기: docs/comparison.md (다른 도구와 비교), docs/ai-guide.md (생성형 AI 에 첨부하는 안내서)
 
 [목차]
@@ -26,6 +26,7 @@
      5-10. 복제 (Replication)
      5-11. Collector 상시 실행 / 알림
      5-12. 설치 / 수집 점검 (pgmonhub_check.sh)
+     5-13. 웹 화면 (pgmonhub-server)
   6. 키 조작 요약
   7. 파일 구조
   8. 자주 발생하는 문제 (Troubleshooting)
@@ -37,7 +38,7 @@
 ================================================================
 
 pgmonhub 는 PostgreSQL을 모니터링하는 터미널(TUI) 기반 셸 툴입니다.
-별도의 웹 서버나 에이전트 없이 bash + psql 만으로 동작합니다.
+bash + psql 만으로 동작하고, 원하면 웹 화면(5-13)을 추가로 켤 수 있습니다. 대상 DB 서버에는 아무것도 설치하지 않습니다.
 
 [ 동작 방식 ]
 
@@ -297,6 +298,7 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
   │   ├── notify.sh         # 알림
   │   ├── migrate.sh        # 저장소 스키마 버전 / 변경 SQL
   │   ├── upgrade.sh        # 버전 올리기
+  │   ├── server_ctl.sh     # 웹 서버 설정 / 시작 / 중지
   │   └── compat.sh         # 옛 이름(pgmon) 호환
   ├── sql/
   │   ├── init.sql          # 저장소 DB 초기화 SQL
@@ -336,10 +338,10 @@ OS 지표는 대상 DB 서버 기준입니다. 대상 서버의 /proc 을 1초 �
 
 ▶ 삭제
 
-    bash pgmonhub/pgmonhub_ctl.sh cron-remove ; bash pgmonhub/pgmonhub_ctl.sh stop all
+    bash pgmonhub/pgmonhub_ctl.sh cron-remove ; bash pgmonhub/pgmonhub_ctl.sh stop all ; bash pgmonhub/pgmonhub_ctl.sh server-stop
     rm -rf pgmonhub                                   # conf/pgmonhub.conf 에 비밀번호가 있으므로 꼭 삭제
     psql -U postgres -c "DROP DATABASE pgmon"      # 수집한 데이터까지 지울 때
-    psql -U postgres -c "DROP ROLE pgmon_writer, pgmon_reader, pgmon_owner"
+    psql -U postgres -c "DROP ROLE pgmon_writer, pgmon_reader, pgmon_owner, pgmon_server"
     대상 DB 에서: DROP OWNED BY pgmon_monitor; DROP ROLE pgmon_monitor;
 
 
@@ -724,6 +726,7 @@ collector 는 pgmonhub 화면을 종료해도 계속 수집한다 (일반 계정
   bash pgmonhub_ctl.sh cron-remove         위 crontab 항목 제거
   bash pgmonhub_ctl.sh log <닉네임> [줄수]
   bash pgmonhub_ctl.sh upgrade [--from <옛 폴더>]   버전 올리기 (3장)
+  웹 서버: pgmonhub_ctl.sh server-setup / server-start / server-stop / server-restart / server-status / server-reset-admin (5-13)
 
   ※ 상시 수집을 하려면 설치 후 cron-install 을 한 번 실행해 두세요.
 
@@ -754,6 +757,63 @@ collector 는 pgmonhub 화면을 종료해도 계속 수집한다 (일반 계정
   C6  수집 값      CPU / MEM 값, HA 역할이 실제 DB 와 맞는지
   C7  Alert        임시 임계값(lock_count WARN 0)으로 발생 확인 → 바로 원복
   결과: conf/pgmonhub_check_<시각>.txt
+
+
+----------------------------------------------------------------
+5-13. 웹 화면 — pgmonhub-server
+----------------------------------------------------------------
+
+  수집기가 저장소에 쌓은 값을 브라우저로 봅니다. 실행 파일 하나이고 일반 계정으로 동작합니다 (root, systemd, 컨테이너 불필요).
+  수집은 지금처럼 수집기가 합니다. 웹 서버는 대상 DB 에 접속하지 않습니다.
+
+[ 켜기 ]  대상 DB 등록(4장)을 마친 뒤
+
+    bash pgmonhub_ctl.sh server-setup          저장소 superuser 비밀번호와 웹 관리자 비밀번호를 묻습니다
+    bash pgmonhub_ctl.sh server-start
+    https://<모니터링 서버>:8443  로 접속, 관리자로 로그인
+    클러스터 메뉴에서 클러스터를 만들고 DB 를 배정 → 유저와 권한 메뉴에서 유저 추가
+
+  - 방화벽: 사용자 PC → 모니터링 서버 8443/tcp 만 열면 됩니다. 포트를 바꾸려면 server-setup -listen :9443
+  - cron-install 을 해 두면 재부팅하거나 죽었을 때 웹 서버도 다시 뜹니다
+  - 1.3.0 이전에서 올렸다면 upgrade 를 먼저 실행해야 합니다 (저장소에 웹 서버용 스키마 추가)
+
+[ 권한 ]
+
+  관리자   모든 클러스터, 유저 / 클러스터 / 감사 기록
+  운영자   배정된 클러스터: 보기 + 임계값, 수집 주기 변경, 알림 해소
+  조회     배정된 클러스터: 보기만
+  한 유저가 클러스터마다 다른 역할을 가질 수 있고, 배정하지 않은 클러스터는 이름도 보이지 않습니다.
+  터미널 화면(pgmonhub.sh)에는 이 권한이 적용되지 않습니다. 서버 계정을 쓸 수 있는 관리자용입니다.
+
+[ 화면 ]
+
+  전체 현황       볼 수 있는 클러스터를 심각한 것부터. 복제 선과 지연, CPU / 메모리, 세션, 알림 (10초마다 갱신)
+  클러스터        노드별 상태, 오래 도는 쿼리, 시간을 많이 쓴 statement, 그래프 9개 (1시간 ~ 30일)
+  DB 별           세션 / statement / vacuum / 오브젝트 / 복제 / 알림과 임계값 / 리포트 9개(CSV) / 수집 설정
+  - 값은 마지막 수집 시점 기준입니다. 지금 이 순간의 값은 터미널 화면에서 봅니다
+  - 세션 종료, 수동 VACUUM, 통계 초기화, 쿼리 튜닝, XID wraparound, bloat 는 터미널 화면에만 있습니다
+
+[ HTTPS 인증서 ]
+
+  처음에는 자체 서명 인증서라 브라우저가 경고합니다. 둘 중 하나로 없앱니다.
+    - conf/certs/ca.crt 를 PC 의 신뢰할 수 있는 루트 인증서로 등록
+    - 회사 인증서로 교체: conf/certs/web.crt (중간 인증서까지 이어 붙인 PEM), conf/certs/web.key 를 덮어쓰기. 재시작 불필요
+      개인키가 안 맞거나 만료된 파일이면 쓰던 인증서를 계속 쓰고 관리자 화면에 경고가 나옵니다
+  만료 30일 전부터 관리자 화면에 알립니다.
+
+[ 설정 파일 conf/server.conf ]  권한 600. 바꾼 뒤 server-restart
+
+  listen, tls_cert, tls_key, session_hours(로그인 유지 시간, 기본 12)
+  repo_sslmode, repo_sslrootcert, repo_sslcert, repo_sslkey   저장소 DB 가 hostssl 이면 require 이상으로
+  listen_http   같은 서버의 nginx 뒤에 둘 때만 (127.0.0.1 만 가능)
+
+[ 문제 해결 ]
+
+  로그 conf/server.log
+  로그인이 안 됨        5번 틀리면 10분 잠깁니다. 관리자가 비밀번호를 재설정하면 바로 풀립니다
+  관리자 비밀번호 분실  모니터링 서버에서 bash pgmonhub_ctl.sh server-reset-admin [관리자]
+  "연락 없음"           수집기가 멈춘 것. bash pgmonhub_ctl.sh status
+  "DB 에 접속할 수 없습니다"  수집기는 도는데 대상 DB 에 못 붙는 것
 
 
 ================================================================
@@ -803,6 +863,7 @@ collector 는 pgmonhub 화면을 종료해도 계속 수집한다 (일반 계정
   │   ├── notify.sh              알림 (다른 스크립트에서도 사용)
   │   ├── migrate.sh             저장소 스키마 버전 확인 / 변경 SQL 적용
   │   ├── upgrade.sh             버전 올리기
+  │   ├── server_ctl.sh          웹 서버 설정 / 시작 / 중지
   │   └── compat.sh              옛 이름(pgmon)의 환경변수 / 설정 파일 호환
   ├── sql/
   │   ├── init.sql               저장소 DB 초기화 SQL
@@ -813,6 +874,7 @@ collector 는 pgmonhub 화면을 종료해도 계속 수집한다 (일반 계정
   │                              (pgmonhub.sh 에서 DB 선택 시 자동 실행)
   └── conf/                      실행 중 자동 생성
       ├── pgmonhub.conf             DB 접속 정보 (권한 600)
+      ├── server.conf            웹 서버 설정 (권한 600), certs/ 는 HTTPS 인증서
       ├── .collector_1.pid       collector 프로세스 PID
       ├── collector_{닉네임}.log collector 실행 로그
       ├── notify.conf            알림 설정 (notify.conf.sample 을 복사해서 만듦)

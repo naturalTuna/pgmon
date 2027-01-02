@@ -27,7 +27,7 @@ W=$(mktemp -d)
 cleanup(){ local p
     for p in "$W"/*/conf/run/collector_*.pid; do [[ -f "$p" ]] && kill "$(cat "$p")" 2>/dev/null; done; sleep 1
     sq postgres "drop database if exists pgmon with (force)" >/dev/null; sq postgres "drop database if exists tgt with (force)" >/dev/null
-    for p in pgmon_owner pgmon_writer pgmon_reader mon; do sq postgres "drop role if exists $p" >/dev/null; done; }
+    for p in pgmon_owner pgmon_writer pgmon_reader pgmon_server mon; do sq postgres "drop role if exists $p" >/dev/null; done; }
 trap 'cleanup; rm -rf "$W"' EXIT
 # 가짜 crontab (실제 crontab 을 건드리지 않음)
 mkdir "$W/bin"; export CRONF="$W/cron"; echo "0 1 * * * /home/me/backup.sh" > "$CRONF"
